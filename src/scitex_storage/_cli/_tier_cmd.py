@@ -19,6 +19,7 @@ from .._transfer._archive_transport import (
     probe_transport,
     resolve_destination,
 )
+from .._transfer._retention import DEFAULT_RETENTION_DAYS
 from .._transfer._tier import (
     DEFAULT_COLD_AFTER_DAYS,
     DEFAULT_MIN_SIZE_BYTES,
@@ -185,6 +186,16 @@ def _run_text(log: dict) -> list[str]:
     "--max-items", type=click.IntRange(min=1), default=None, help="Cap units per run."
 )
 @click.option(
+    "--retention-days",
+    type=click.FloatRange(min=0),
+    default=DEFAULT_RETENTION_DAYS,
+    show_default=True,
+    help="How long each moved original stays staged in .stx-restorable/ on THIS "
+    "filesystem before `sweep-restorable --verify-remote` may delete it. The "
+    "space returns only then, so a full volume needs a short window; the "
+    "sweep still re-hashes the remote copy before any delete.",
+)
+@click.option(
     "--dry-run", is_flag=True, help="Preview only (the default without --yes)."
 )
 @click.option(
@@ -205,6 +216,7 @@ def tier_cmd(
     target_used_percent: float | None,
     max_bytes: int | None,
     max_items: int | None,
+    retention_days: float,
     dry_run: bool,
     confirmed: bool,
     as_json: bool,
@@ -246,7 +258,7 @@ def tier_cmd(
     log = None
     if do_apply:
         try:
-            log = apply_tier(plan)
+            log = apply_tier(plan, retention_days=retention_days)
         except TierRefusedError as exc:
             raise click.ClickException(str(exc)) from exc
     if as_json:
