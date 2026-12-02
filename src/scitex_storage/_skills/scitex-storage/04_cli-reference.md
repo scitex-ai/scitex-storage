@@ -18,6 +18,8 @@ tags: [scitex-storage-cli-reference]
 | `backup --to DST [--yes]` | copy-verified second copy, source retained |
 | `retire MANIFEST [--also DIR] [--yes]` | delete a backed-up source (and hard-linked siblings) after a fresh remote scrub + local re-hash; no staging |
 | `purge PATH --confirm PATH --reason TEXT [--yes]` | audited deletion of a disposable tree with no copy (migration leftover); refuses mounts, holders, protected paths; audit in `runtime/purge-logs/` |
+| `runners prune ROOT... [--idle-days N] [--yes]` | purge `_work/<repo>` checkouts of IDLE self-hosted CI runners (no Runner.Worker, no holder under `_work`) untouched for N days (default 3), each via `purge` with its audit; run summary in `runtime/runner-prune-logs/`; run as root |
+| `timers install JOB --args '...' --every 1h [--scope user\|system] [--env-file F] [--yes]`, `timers list`, `timers remove NAME` | render + enable a marked `.service`/`.timer` pair for `alarm`, `runners-prune`, `sweep-restorable`, `tier` or `docker-volumes-prune`, running this installation's `scitex-storage`; never overwrites an unmarked unit |
 | `restore`, `reclaim-restore`, `relocate-restore` | bring data back |
 | `relocate PLAN.yaml --root DIR [--yes]` | apply an ordered move plan: simulated, merge-safe, conflict-refusing, reversible |
 | `verify-content SRC DST` | standalone delete-safety verdict |

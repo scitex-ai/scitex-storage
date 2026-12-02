@@ -67,6 +67,8 @@ VERB_REGISTRY: dict[str, str] = {
     "restore": "._archive_cmd:restore_cmd",
     "retire": "._retire_cmd:retire_cmd",
     "purge": "._purge_cmd:purge_cmd",
+    "runners": "._runners_cmd:runners_group",
+    "timers": "._timers_cmd:timers_group",
     "reclaim": "._reclaim_cmd:reclaim_cmd",
     "reclaim-restore": "._reclaim_cmd:reclaim_restore_cmd",
     "relocate": "._relocate_cmd:relocate_cmd",
@@ -184,5 +186,6 @@ def _unavailable_command(verb: str, module_name: str, exc: Exception):
         sys.exit(EXIT_VERB_UNAVAILABLE)
 
     return _unavailable
+
 
 # EOF
