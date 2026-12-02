@@ -115,7 +115,10 @@ def timers_install_cmd(
 
 
 @timers_group.command(
-    "list", **spec_command_kwargs(summary="List timers written by `timers install`.")
+    "list", **spec_command_kwargs(
+        summary="List timers written by `timers install`.",
+        examples=(("sudo {prog} timers list --scope system", "managed system timers"),),
+    )
 )
 @click.option(
     "--scope", type=click.Choice(["user", "system"]), default="user", show_default=True
@@ -133,7 +136,10 @@ def timers_list_cmd(scope, as_json):
 
 
 @timers_group.command(
-    "remove", **spec_command_kwargs(summary="Disable and delete one managed timer.")
+    "remove", **spec_command_kwargs(
+        summary="Disable and delete one managed timer.",
+        examples=(("sudo {prog} timers remove runners-prune --scope system --yes", "remove one pair"),),
+    )
 )
 @click.argument("name")
 @click.option(
