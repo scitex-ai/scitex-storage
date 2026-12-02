@@ -7,6 +7,17 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **New `docker-volumes prune` verb: audited removal of orphaned anonymous
+  Docker volumes.** CI jobs and test containers leave anonymous volumes behind
+  (measured 2026-12-02: 1,850 holding ~404 GB on one host, 1,546 holding
+  ~600 GB on another). `purge` cannot touch them because the daemon owns their
+  metadata. The verb selects volumes that are dangling, labelled
+  `com.docker.volume.anonymous` by Docker and older than `--older-than-days`
+  (default 7), never named ones; measures sizes when run as root; and with
+  `--yes` re-plans, writes an fsynced audit record to
+  `runtime/docker-volume-prune-logs/` before the first `docker volume rm`, and
+  records free space of the Docker root before and after.
+
 ## [0.6.21] - 2026-11-27
 
 - **New `tier` verb: keep a hot volume below a fill level.** `scitex-storage
