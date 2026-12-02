@@ -101,6 +101,8 @@ _GROUP_KWARGS = spec_group_kwargs(
                 "restore",
                 "retire",
                 "purge",
+                "runners",
+                "timers",
                 "reclaim",
                 "reclaim-restore",
                 "relocate",

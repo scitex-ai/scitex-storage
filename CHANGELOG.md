@@ -7,6 +7,18 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **New `runners prune` verb.** Self-hosted CI runners keep every checkout
+  under `_work/<repo>` forever. A host that joined the CI pool on 2026-12-02
+  went from 101 GiB to 55 GiB free in an hour, and in total ~1.3 TB of stale
+  checkouts were found across two hosts. The verb skips any runner that is
+  busy (a Runner.Worker process, or any holder under `_work`). For idle
+  runners it deletes `_work/<repo>` dirs untouched for `--idle-days`, through
+  `purge`, so each deletion is re-checked and audited first.
+- **New `timers install|list|remove`.** Renders and enables systemd timers for
+  scitex-storage jobs from the CLI, instead of hand-copying
+  `examples/systemd` units, which left hosts drifting and new hosts
+  uncovered. Units are marked, and an unmarked unit is never overwritten.
+
 ## [0.6.21] - 2026-11-27
 
 - **New `tier` verb: keep a hot volume below a fill level.** `scitex-storage
