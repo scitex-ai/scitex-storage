@@ -101,6 +101,7 @@ _GROUP_KWARGS = spec_group_kwargs(
                 "restore",
                 "retire",
                 "purge",
+                "docker-volumes",
                 "reclaim",
                 "reclaim-restore",
                 "relocate",

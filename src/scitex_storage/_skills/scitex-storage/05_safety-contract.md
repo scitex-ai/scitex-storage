@@ -136,6 +136,14 @@ investigation, even when the manual opt-in is supplied.
     `bytes_freed`. Prefer `reclaim`, `move` or `backup` + `retire` whenever a
     copy or a rollback window is worth keeping.
 
+10b. Docker volumes (`docker-volumes prune --reason TEXT --yes`) are never
+    unlinked as trees: Docker owns their metadata, so removal goes through
+    `docker volume rm`. A candidate must be dangling, carry the daemon's own
+    `com.docker.volume.anonymous` label, and be older than `--older-than-days`
+    (unknown age = recent). Named volumes are listed, never removed. `--yes`
+    re-plans, removes only volumes present in both plans, and writes an fsynced
+    audit to `runtime/docker-volume-prune-logs/` before the first removal.
+
 11. Tier moves every unit through `apply_archive` and writes its pointer only
     after a content-verified, staged move; the run log precedes the first
     mutation. A tiered restore re-verifies the digest before removing the
