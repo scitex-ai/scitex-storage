@@ -7,6 +7,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **`tier --retention-days N`.** A tiered original stays staged in
+  `.stx-restorable/` on the SAME filesystem until its retention expires, so
+  with the fixed 7-day window tiering a full volume freed nothing for a week
+  (found 2026-12-02 dog-fooding on a /scratch at 96%). The window is now an
+  option (default 7, minimum 0). Deletion still requires
+  `sweep-restorable --verify-remote`, which re-hashes the remote copy first.
+
 ## [0.6.21] - 2026-11-27
 
 - **New `tier` verb: keep a hot volume below a fill level.** `scitex-storage

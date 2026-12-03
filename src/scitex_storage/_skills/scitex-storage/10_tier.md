@@ -65,7 +65,10 @@ reproduce. The `archive` CLI stays directory-only.
 
 ## Freeing the space
 
-The original stays in `.stx-restorable/` on the same filesystem.
+The original stays in `.stx-restorable/` on the same filesystem for
+`--retention-days` (default 7; `apply_tier(retention_days=...)`). On a full
+volume pass a short window (e.g. `--retention-days 0`) so the next verified
+sweep can free the space.
 `sweep-restorable --verify-remote --yes` supplies `remote_target_verifier`:
 it re-hashes the remote copy over ssh with the remaining `--max-seconds` as
 timeout and returns True only for a full read whose digest matches before
