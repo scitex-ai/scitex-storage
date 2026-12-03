@@ -18,6 +18,7 @@ import click
 
 from .._transfer._retention import sweep_restorable
 from ._compat import spec_command_kwargs
+from ._tier_cmd import SizeType
 
 
 def _remote_verifier():
@@ -87,7 +88,12 @@ def _remote_verifier():
 )
 @click.option("--max-items", type=click.IntRange(min=1), default=32, show_default=True)
 @click.option(
-    "--max-bytes", type=click.IntRange(min=1), default=1024**3, show_default=True
+    "--max-bytes",
+    type=SizeType(),
+    default=1024**3,
+    show_default="1G",
+    help="Verify budget per pass (binary units: 500M, 64G, 2TiB). An original with "
+    "a remote copy costs twice its size, since both copies are hashed.",
 )
 @click.option(
     "--max-entries", type=click.IntRange(min=1), default=4096, show_default=True

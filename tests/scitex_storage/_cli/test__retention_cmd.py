@@ -164,3 +164,12 @@ def test_cli_apply_alone_does_not_authorize_last_copy_manual_deletion(
         payload["retained"],
         Path(record.staged_path).exists(),
     ) == (0, [], [record.staged_path], True)
+
+
+def test_cli_sweep_restorable_accepts_binary_size_budget(sandbox_home):
+    # Arrange
+    runner = CliRunner()
+    # Act
+    result = runner.invoke(main, ["sweep-restorable", "--max-bytes", "64G", "--json"])
+    # Assert
+    assert result.exit_code == 0
