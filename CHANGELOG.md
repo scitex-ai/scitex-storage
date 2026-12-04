@@ -7,6 +7,24 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-04
+
+- **`reclaim` keeps sparse files sparse across filesystems.** The
+  cross-filesystem branch used `shutil.move`, which copies byte by byte, so
+  sparse files landed fully allocated. On 2026-12-04 a reclaim from
+  scitex-compute-04 `/` to `/scratch` freed 31 GiB on `/` but wrote
+  610 GiB to `/scratch` (64 GiB sparse capacity fixtures) and filled it to
+  100%. Now it copies with `cp -a --sparse=always`, checks that the copy has
+  the same entry count and apparent bytes as the source, and only then removes
+  the source.
+- **`reclaim` refuses the whole run up front** when the destination cannot
+  hold every cross-filesystem entry at its apparent size. Previously only one
+  entry at a time was checked, so a run could fill a disk one admissible entry
+  at a time.
+- **The reclaim manifest is written after every move**, so a run that stops
+  partway can still be undone with `reclaim-restore`. Before, a stopped run
+  left archived trees with no record.
+
 ## [0.7.1] - 2026-12-04
 
 - **`alarm --flag-percent`** sets the percent-used WARN line (default 85,
