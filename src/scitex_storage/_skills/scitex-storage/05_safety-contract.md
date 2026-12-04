@@ -142,6 +142,15 @@ investigation, even when the manual opt-in is supplied.
     pointer. `sweep-restorable --verify-remote` deletes only when a bounded
     remote re-hash matches. Details: [10_tier.md](10_tier.md).
 
+12. Worktree reclaim (`worktree reclaim REPO --yes`) removes a linked git
+    worktree only through `git worktree remove` without `--force`, so git itself
+    refuses tracked changes and untracked files. Ignored files are the one thing
+    git deletes silently, so the plan lists them, files matching the rescue list
+    are copied into the run's audit dir first (symlinks as symlinks), and the
+    rest are shown as lost. Every gate is evaluated again right before each
+    removal, an fsynced `intent` record precedes the rescue and the removal, and
+    branches are never deleted. Details: [12_worktree-reclaim.md](12_worktree-reclaim.md).
+
 Applied archive, backup, and restore attempts record a private JSON log in
 `~/.scitex/scitex-storage/runtime/transfer-logs/`. Each retry has its own
 record with time, endpoints, stage, and outcome. Checksummed copy and
