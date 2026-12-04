@@ -91,6 +91,12 @@ from .._alarm import (
     notify_if_needed,
     operator_dm_notifier,
 )
+from .._alarm._snapshot_status import (
+    DEFAULT_MAX_AGE_HOURS,
+    DEFAULT_RESTORE_TEST_MAX_AGE_DAYS,
+    read_snapshot_rows,
+    with_rows,
+)
 from .._fleet_status import gather_fleet_snapshot
 from ._compat import spec_command_kwargs
 
@@ -358,6 +364,29 @@ def write_level(
     "many hours (escalation and recovery are not held back by another level).",
 )
 @click.option(
+    "--snapshot-status",
+    "snapshot_statuses",
+    multiple=True,
+    type=click.Path(dir_okay=False),
+    help="A `snapshot` status file to judge (repeatable). Missing/unreadable "
+    "is CRITICAL; no successful snapshot within --snapshot-max-age-hours is WARN, "
+    "twice that CRITICAL; any failed stage is CRITICAL.",
+)
+@click.option(
+    "--snapshot-max-age-hours",
+    type=click.FloatRange(min=0, min_open=True),
+    default=DEFAULT_MAX_AGE_HOURS,
+    show_default=True,
+    help="Age of the last successful snapshot that raises WARN (2x: CRITICAL).",
+)
+@click.option(
+    "--restore-test-max-age-days",
+    type=click.FloatRange(min=0, min_open=True),
+    default=DEFAULT_RESTORE_TEST_MAX_AGE_DAYS,
+    show_default=True,
+    help="Age of the last passed restore test that raises WARN.",
+)
+@click.option(
     "--check-notify",
     is_flag=True,
     help="Validate the selected rails WITHOUT sending, then exit (30 if a rail fails).",
@@ -372,6 +401,9 @@ def alarm_cmd(
     notify_spec: str,
     email_profile: str | None,
     repeat_hours: float,
+    snapshot_statuses: tuple[str, ...],
+    snapshot_max_age_hours: float,
+    restore_test_max_age_days: float,
     check_notify: bool,
 ) -> None:
     rail_names = parse_rails(notify_spec)
@@ -401,6 +433,14 @@ def alarm_cmd(
 
     snapshot = gather_fleet_snapshot(list(paths) or None)
     alarm = evaluate_snapshot(snapshot, thresholds)
+    alarm = with_rows(
+        alarm,
+        read_snapshot_rows(
+            snapshot_statuses,
+            max_age_hours=snapshot_max_age_hours,
+            restore_test_max_age_days=restore_test_max_age_days,
+        ),
+    )
     state_path = Path(state).expanduser() if state else _default_state_path(paths)
     previous = read_previous_level(state_path)
     streak = next_unknown_streak(read_unknown_streak(state_path), alarm.level)

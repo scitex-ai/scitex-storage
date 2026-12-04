@@ -22,6 +22,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The snapshot engine drives a real restic; its tests skip where restic is
+  # absent, and the org runners do not ship it. This job installs a PINNED
+  # release binary (sha256 checked) and runs those tests with skips turned
+  # into failures (SCITEX_STORAGE_TESTS_REQUIRE_RESTIC=1), so a green check
+  # means the tests ran. GitHub-hosted: no SIF needed for this narrow job.
+  snapshot-restic:
+    name: snapshot tests with restic
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      RESTIC_VERSION: "0.19.1"
+      RESTIC_SHA256: f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a25151585c
+      SCITEX_STORAGE_TESTS_REQUIRE_RESTIC: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install restic (pinned, checksum verified)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/restic.bz2" \
+            "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_amd64.bz2"
+          echo "${RESTIC_SHA256}  $RUNNER_TEMP/restic.bz2" | sha256sum -c -
+          bunzip2 -c "$RUNNER_TEMP/restic.bz2" > "$RUNNER_TEMP/restic"
+          install -m 0755 "$RUNNER_TEMP/restic" /usr/local/bin/restic
+          restic version
+      - name: Install package
+        run: python -m pip install -e ".[dev]"
+      - name: Run snapshot tests (no skips allowed)
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@example.org
+          python -m pytest -p no:cacheprovider -q -rs \
+            tests/scitex_storage/_snapshot \
+            tests/scitex_storage/_alarm/test__snapshot_status.py \
+            tests/scitex_storage/_cli/test__snapshot_cmd.py
+
   pytest-matrix:
     # Required-status-check context: "pytest-matrix / pytest-matrix-on-ubuntu-py<X.YY>"
     uses: scitex-ai/.github/.github/workflows/pytest-matrix.yml@main

@@ -7,6 +7,28 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-04
+
+- **New `snapshot` verb group: generational, encrypted, incremental backups
+  (restic).** `snapshot init|create|copy|prune|validate|restore-test|restore|
+  status|mark-failed`. Writes (and the restore test) preview by default (`--yes` applies,
+  `--dry-run` wins). `create` refuses before any byte moves when a source is
+  missing or empty, holds fewer files than `--min-file-ratio` (0.5) of the
+  previous snapshot, or the repository is not on `--require-mount`. `prune`
+  plans with `forget --dry-run` and refuses removing the newest snapshot or
+  keeping fewer than `--min-keep`. `restore-test` restores a random tenant
+  directory plus a sample, compares sha256 with unchanged live files and runs
+  `git fsck` on restored repositories, then removes only its own marked scratch
+  directory. `restore` never writes into a non-empty target. The password is
+  only ever a file (`RESTIC_PASSWORD_FILE`). Each stage records a verdict in a
+  world-readable status file. Exit codes 40-43.
+- **`alarm --snapshot-status FILE`** (repeatable) judges that status file as a
+  dead-man's switch: missing or never-succeeded is CRITICAL, no successful
+  snapshot within `--snapshot-max-age-hours` (26) is WARN and twice that
+  CRITICAL, any failed stage is CRITICAL, a stale second copy or restore test
+  (`--restore-test-max-age-days`, 8) is WARN. Rows reuse the per-filesystem
+  memory, repeat window and recovery mail.
+
 ## [0.6.21] - 2026-11-27
 
 - **New `tier` verb: keep a hot volume below a fill level.** `scitex-storage
