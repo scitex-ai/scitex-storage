@@ -7,6 +7,17 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-04
+
+- **`snapshot restore-test` runs in bounded memory and minutes on large
+  repositories.** On a prod repository with 983,709 files it held 8.6 GB
+  (every node of `restic ls` in a list) and restored a random sample through
+  one long `--include-file` for over an hour. Now:
+  - one streaming pass keeps a reservoir sample and per-tenant file counts;
+  - the tenant restored whole is picked among tenants with at most
+    `max_tenant_files` files (default 20,000), and is listed alone;
+  - sampled files are fetched one by one with `restic dump`.
+
 ## [0.7.2] - 2026-12-04
 
 - **`reclaim` keeps sparse files sparse across filesystems.** The
