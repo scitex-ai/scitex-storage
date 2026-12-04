@@ -7,6 +7,16 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-04
+
+- **`alarm --flag-percent`** sets the percent-used WARN line (default 85,
+  space and inodes). The GiB floors still decide on volumes of 1 TiB or more.
+- First published release of the `snapshot` verbs. **0.7.0 was tagged but not
+  published** (no PyPI upload, no GitHub release; the tag stays as it is). Its release integration job failed because a repeat-suppression
+  test inherited the runner's own `/` usage (86%, over the 85% rule), so an
+  "ok" run read as WARN. The test now pins `--flag-percent 100` for its OK
+  runs.
+
 ## [0.7.0] - 2026-12-04
 
 - **New `snapshot` verb group: generational, encrypted, incremental backups

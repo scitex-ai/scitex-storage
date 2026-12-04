@@ -343,6 +343,13 @@ def write_level(
     help="CRITICAL at/under this many GiB free (default 5).",
 )
 @click.option(
+    "--flag-percent",
+    type=click.FloatRange(min=0, max=100, min_open=True),
+    default=None,
+    help="WARN at/over this percent used, space or inodes (default 85). On "
+    "volumes >= 1 TiB with measured free space the GiB floors decide instead.",
+)
+@click.option(
     "--notify",
     "notify_spec",
     default="cards",
@@ -398,6 +405,7 @@ def alarm_cmd(
     paths: tuple[str, ...],
     warn_free_gib: float | None,
     crit_free_gib: float | None,
+    flag_percent: float | None,
     notify_spec: str,
     email_profile: str | None,
     repeat_hours: float,
@@ -408,7 +416,7 @@ def alarm_cmd(
 ) -> None:
     rail_names = parse_rails(notify_spec)
     try:
-        thresholds = Thresholds.from_gib(warn_free_gib, crit_free_gib)
+        thresholds = Thresholds.from_gib(warn_free_gib, crit_free_gib, flag_percent)
     except ValueError as exc:
         raise click.BadParameter(str(exc), param_hint="--crit-free-gib") from exc
 

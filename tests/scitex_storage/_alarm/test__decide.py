@@ -151,7 +151,7 @@ def test_row_with_nothing_measured_is_unknown_not_ok():
 
 
 def test_empty_snapshot_is_unknown_not_ok():
-    """"Measured nothing" and "measured everything, all healthy" differ."""
+    """ "Measured nothing" and "measured everything, all healthy" differ."""
     # Arrange
     snapshot = FleetSnapshot(rows=[])
     # Act
@@ -254,6 +254,7 @@ def test_critical_sorts_above_warn_in_the_message():
     # Assert
     assert text.index("[critical]") < text.index("[warn]")
 
+
 # EOF
 
 
@@ -291,9 +292,7 @@ def test_quiet_message_summarises_when_several_hosts_were_checked():
     # Arrange -- listing every host would blow the "read under pressure"
     # budget, so multi-host collapses to a count. The count still separates
     # a one-host run from a fleet sweep, which is the whole point.
-    snapshot = FleetSnapshot(
-        rows=[_row(host="compute-04"), _row(host="scitex-nas-01")]
-    )
+    snapshot = FleetSnapshot(rows=[_row(host="compute-04"), _row(host="scitex-nas-01")])
     # Act
     text = format_alarm(evaluate_snapshot(snapshot))
     # Assert
@@ -307,6 +306,7 @@ def test_quiet_message_still_reports_the_unmeasured_count():
     text = format_alarm(evaluate_snapshot(snapshot))
     # Assert
     assert "0 unmeasured" in text
+
 
 # --------------------------------------------------------------------------
 # Unit tests for configurable floors and the large-volume rule (#181).
@@ -437,3 +437,34 @@ def test_snapshot_threshold_reaches_every_row():
     level = evaluate_snapshot(snap, NAS).level
     # Assert
     assert level == WARN
+
+
+def test_from_gib_sets_flag_percent():
+    # Arrange
+    percent = 95.0
+    # Act
+    thresholds = Thresholds.from_gib(flag_percent=percent)
+    # Assert
+    assert thresholds.flag_percent == percent
+
+
+def test_from_gib_keeps_default_flag_percent_when_none():
+    # Arrange
+    percent = None
+    # Act
+    thresholds = Thresholds.from_gib(flag_percent=percent)
+    # Assert
+    assert thresholds.flag_percent == FLAG_PERCENT
+
+
+def test_from_gib_rejects_flag_percent_above_100():
+    # Arrange
+    percent = 101.0
+    # Act
+    try:
+        Thresholds.from_gib(flag_percent=percent)
+        error = None
+    except ValueError as exc:
+        error = exc
+    # Assert
+    assert isinstance(error, ValueError)
