@@ -242,6 +242,15 @@ def restore_test(
         if tenant:
             chosen += [n for n in files if n["path"].startswith(tenant + "/")]
         by_path = {n["path"]: n for n in chosen}
+        # Restore the tenant as a DIRECTORY, not as a list of its files: a list
+        # drops empty directories, and a git repository without its empty
+        # objects/ or refs/heads/ is "not a git repository" (an unborn repo has
+        # nothing else). Measured in the 2026-12-04 rehearsal.
+        includes = sorted(
+            set(by_path) - {p for p in by_path if tenant and p.startswith(tenant + "/")}
+        )
+        if tenant:
+            includes.append(tenant)
 
         scratch_root = Path(scratch_root)
         scratch_root.mkdir(parents=True, exist_ok=True)
@@ -252,7 +261,7 @@ def restore_test(
         target = restore(
             repo,
             scratch / "tree",
-            includes=sorted(by_path),
+            includes=includes,
             timeout=timeout,
             runner=runner,
         )

@@ -117,6 +117,20 @@ def test_restore_test_fsck_checks_restored_git_repos(source, repo, tmp_path):
     assert result.git_repos_checked == 1
 
 
+def test_restore_test_keeps_empty_dirs_of_unborn_git_repos(source, repo, tmp_path):
+    # Arrange -- an unborn repo (git init, no commit) is only empty directories
+    # plus a few small files; dropping empty dirs makes it "not a git repository"
+    for tenant in ("user0", "user1", "user2"):
+        subprocess.run(
+            ["git", "init", "-q", str(source / tenant / "unborn")], check=True
+        )
+    _snap(source, repo)
+    # Act
+    result = restore_test(repo, tmp_path / "scratch", sample=1, seed=3)
+    # Assert
+    assert result.git_failures == []
+
+
 def test_restore_test_removes_its_scratch(source, repo, tmp_path):
     # Arrange
     _snap(source, repo)
