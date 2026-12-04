@@ -48,9 +48,10 @@ def _sandbox_home(tmp_path):
 @pytest.fixture
 def restic_available():
     if not (os.environ.get("SCITEX_STORAGE_RESTIC") or shutil.which("restic")):
-        pytest.skip(
-            "restic not installed (CI installs it); this is not snapshot coverage"
-        )
+        message = "restic not installed (CI installs it); this is not snapshot coverage"
+        if os.environ.get("SCITEX_STORAGE_TESTS_REQUIRE_RESTIC") == "1":
+            pytest.fail(message)
+        pytest.skip(message)
 
 
 @pytest.fixture

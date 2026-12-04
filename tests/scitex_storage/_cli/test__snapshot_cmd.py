@@ -19,9 +19,10 @@ from scitex_storage._cli._snapshot_base import (
 @pytest.fixture
 def env(tmp_path):
     if not (os.environ.get("SCITEX_STORAGE_RESTIC") or shutil.which("restic")):
-        pytest.skip(
-            "restic not installed (CI installs it); this is not snapshot coverage"
-        )
+        message = "restic not installed (CI installs it); this is not snapshot coverage"
+        if os.environ.get("SCITEX_STORAGE_TESTS_REQUIRE_RESTIC") == "1":
+            pytest.fail(message)
+        pytest.skip(message)
     password = tmp_path / "pw"
     password.write_text(secrets.token_urlsafe(32))
     source = tmp_path / "users" / "alice"
