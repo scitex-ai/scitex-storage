@@ -94,7 +94,54 @@ def test_unit_failure_after_last_success_is_critical():
 
 def test_unit_failure_superseded_by_later_success_is_ok():
     # Arrange
-    status = _status(success_hours=1, unit=(False, 5))
+    status = _status(success_hours=1, create=(True, 1), unit=(False, 5))
+    # Act
+    level = _level(status)
+    # Assert
+    assert level == OK
+
+
+def _with_via(status, stage, via):
+    status["stages"][stage]["via"] = via
+    return status
+
+
+def test_unit_failure_superseded_by_later_scheduled_create_is_ok():
+    # Arrange
+    status = _with_via(
+        _status(success_hours=1, create=(True, 1), unit=(False, 5)), "create", "systemd"
+    )
+    # Act
+    level = _level(status)
+    # Assert
+    assert level == OK
+
+
+def test_manual_create_does_not_clear_unit_failure():
+    # Arrange
+    status = _with_via(
+        _status(success_hours=1, create=(True, 1), unit=(False, 5)), "create", "cli"
+    )
+    # Act
+    level = _level(status)
+    # Assert
+    assert level == CRITICAL
+
+
+def test_manual_create_reason_says_it_does_not_clear():
+    # Arrange
+    status = _with_via(
+        _status(success_hours=1, create=(True, 1), unit=(False, 5)), "create", "cli"
+    )
+    # Act
+    row = evaluate_snapshot_status(status, label="hub", now=NOW)
+    # Assert
+    assert "manual run since does not clear it" in row.reasons[0]
+
+
+def test_unit_marked_succeeded_after_failure_is_ok():
+    # Arrange
+    status = _status(success_hours=1, create=(True, 1), unit=(True, 0.5))
     # Act
     level = _level(status)
     # Assert

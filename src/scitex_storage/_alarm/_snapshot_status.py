@@ -24,7 +24,7 @@ import socket
 from dataclasses import replace
 from pathlib import Path
 
-from .._snapshot._status import read_status
+from .._snapshot._status import VIA_CLI, VIA_SYSTEMD, read_status
 from ._decide import _SEVERITY, CRITICAL, OK, WARN, FilesystemAlarm, FleetAlarm
 
 DEFAULT_MAX_AGE_HOURS = 26.0
@@ -40,7 +40,28 @@ def _age_hours(stamp: str | None, now: datetime.datetime) -> float | None:
         return None
     if then.tzinfo is None:
         then = then.replace(tzinfo=datetime.timezone.utc)
-    return (now - then).total_seconds() / 3600
+    return (now - then).total_seconds() / 3_600
+
+
+def _later(newer, older: dict, now: datetime.datetime) -> bool:
+    """True when the successful verdict ``newer`` was recorded after ``older``."""
+    if not isinstance(newer, dict) or not newer.get("ok"):
+        return False
+    newer_age = _age_hours(newer.get("at"), now)
+    older_age = _age_hours(older.get("at"), now)
+    return newer_age is not None and older_age is not None and newer_age < older_age
+
+
+def _superseded_by_scheduled_create(unit: dict, create, now) -> bool:
+    """A unit failure is cleared by a later successful create run BY SYSTEMD.
+
+    A create run by hand (``via: cli``) proves the backup can run, not that the
+    timer does, so it leaves the unit failure standing. A verdict without
+    ``via`` predates the field and counts as scheduled, as it always did.
+    """
+    if not _later(create, unit, now):
+        return False
+    return create.get("via", VIA_SYSTEMD) != VIA_CLI
 
 
 def evaluate_snapshot_status(
@@ -87,11 +108,13 @@ def evaluate_snapshot_status(
     for name, verdict in stages.items():
         if not isinstance(verdict, dict) or verdict.get("ok", True):
             continue
+        reason = f"{name} failed: {verdict.get('detail', '')}"[:300]
         if name == "unit":
-            unit_age = _age_hours(verdict.get("at"), now)
-            if age is not None and unit_age is not None and unit_age > age:
-                continue  # a later successful snapshot supersedes a unit failure
-        escalate(CRITICAL, f"{name} failed: {verdict.get('detail', '')}"[:300])
+            if _superseded_by_scheduled_create(verdict, stages.get("create"), now):
+                continue
+            if _later(stages.get("create"), verdict, now):
+                reason += " (a manual run since does not clear it)"
+        escalate(CRITICAL, reason)
 
     copy = stages.get("copy")
     if isinstance(copy, dict) and copy.get("ok"):

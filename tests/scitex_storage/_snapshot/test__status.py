@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import stat
+
+import pytest
 
 from scitex_storage._snapshot._status import read_status, record_stage
 
@@ -81,6 +84,47 @@ def test_unknown_stage_is_rejected(tmp_path):
     error = capture(lambda: record_stage(path, "bogus", True))
     # Assert
     assert isinstance(error, ValueError)
+
+
+def _invocation_id(value):
+    """Set (or unset, for None) INVOCATION_ID; yield; restore the original."""
+    saved = os.environ.pop("INVOCATION_ID", None)
+    if value is not None:
+        os.environ["INVOCATION_ID"] = value
+    try:
+        yield
+    finally:
+        os.environ.pop("INVOCATION_ID", None)
+        if saved is not None:
+            os.environ["INVOCATION_ID"] = saved
+
+
+@pytest.fixture
+def no_systemd_env():
+    yield from _invocation_id(None)
+
+
+@pytest.fixture
+def systemd_env():
+    yield from _invocation_id("0123456789abcdef0123456789abcdef")
+
+
+def test_verdict_outside_systemd_is_marked_cli(tmp_path, no_systemd_env):
+    # Arrange
+    path = tmp_path / "s.json"
+    # Act
+    record_stage(path, "create", True, "snapshot abc")
+    # Assert
+    assert read_status(path)["stages"]["create"]["via"] == "cli"
+
+
+def test_verdict_inside_systemd_is_marked_systemd(tmp_path, systemd_env):
+    # Arrange
+    path = tmp_path / "s.json"
+    # Act
+    record_stage(path, "create", True, "snapshot abc")
+    # Assert
+    assert read_status(path)["stages"]["create"]["via"] == "systemd"
 
 
 def test_none_path_records_nothing():
