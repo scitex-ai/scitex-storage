@@ -443,7 +443,7 @@ scitex_storage/
                       sweep, sweep-status, archive, tier, restore, backup, scrub,
                       validate-inodes, verify-content, reclaim,
                       reclaim-restore, relocate, relocate-restore,
-                      fleet-status, alarm, document-sorter,
+                      worktree reclaim, fleet-status, alarm, document-sorter,
                       gui, start-gui, skills, mcp, list-python-apis
 ```
 

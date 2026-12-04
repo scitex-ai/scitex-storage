@@ -36,4 +36,6 @@ content versions that retain their source.
   pointers, run log, tiered restore, remote sweep verifier
 - [11_snapshot.md](11_snapshot.md) — generational encrypted snapshots (restic):
   refusals, copy, retention, restore test, status file for `alarm`
+- [12_worktree-reclaim.md](12_worktree-reclaim.md) — remove finished linked
+  git worktrees: gates, rescue of ignored files, audit
 - [20_env-vars.md](20_env-vars.md) — every supported env var

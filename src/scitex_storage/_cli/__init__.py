@@ -67,7 +67,10 @@ _GROUP_KWARGS = spec_group_kwargs(
         "`reclaim-restore`; the fraction of runs restored is reported as "
         "the honest accuracy metric. `relocate` applies a YAML move plan "
         "(simulated in order, merge-safe, conflict-refusing, reversible via "
-        "`relocate-restore`). `fleet-status` renders a "
+        "`relocate-restore`). `worktree reclaim` removes finished linked git "
+        "worktrees only when they are clean, pushed (or merged), unused, idle, "
+        "unlocked and free of open PRs, rescuing chosen ignored files first "
+        "and auditing every decision. `fleet-status` renders a "
         "self-contained HTML dashboard of every host's space% and inode% "
         "grouped by role/tier, carrying the same three-state verdicts "
         "(measured / not-applicable / could-not-look) so a filesystem it "
@@ -105,6 +108,7 @@ _GROUP_KWARGS = spec_group_kwargs(
                 "reclaim-restore",
                 "relocate",
                 "relocate-restore",
+                "worktree",
                 "move",
                 "fleet-status",
             ),

@@ -7,6 +7,35 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-04
+
+- **New verb `worktree reclaim [REPO ...]`: remove finished linked git
+  worktrees, gated, rescued and audited.** On 2026-12-04 a cleanup of agent
+  worktrees on a compute host freed 43 GB through an ad-hoc script, because
+  no verb covered it. Dry-run by default; `--yes` acts; `--json`.
+  - Candidates: linked worktrees under `--under` (default
+    `<repo>/.worktrees/`) matching `--match`; never the main worktree or the
+    one holding the cwd; `--protect`/`--protect-file`/config `protect:` keep a
+    worktree and everything nested in it.
+  - Gates, all required and re-checked right before each removal: clean
+    status; no commit outside `--remote` (or the branch's PR is merged); no
+    process using it (the `purge` holder scan); no open PR (unknown PR state
+    refuses the repo unless `--no-pr-check`); idle for `--min-idle` (default
+    2h, measured from the last commit and the gitdir `logs/HEAD`/`HEAD`, never
+    the index, which `git status` rewrites); not locked; no nested worktree or
+    repository. Nested worktrees go first, so an emptied parent follows in the
+    same run.
+  - Ignored files, which `git worktree remove` deletes silently, are listed;
+    those matching `--rescue` (default `GITIGNORED/**`, or config `rescue:`)
+    are copied into the audit dir first, symlinks as symlinks. The rest are
+    reported as lost.
+  - `git worktree remove` without `--force`, then `git worktree prune`;
+    branches are never deleted. Audit under
+    `runtime/worktree-reclaim-logs/<run>/`: fsynced `records.jsonl` (intent
+    before acting, then outcome), `run.json` with df before/after, `rescued/`.
+  - Python API: `plan_worktree_reclaim`, `apply_worktree_reclaim`,
+    `WorktreeReclaimOptions`; PR state can be supplied with `pr_lookup`.
+
 ## [0.7.3] - 2026-12-04
 
 - **`snapshot restore-test` runs in bounded memory and minutes on large
