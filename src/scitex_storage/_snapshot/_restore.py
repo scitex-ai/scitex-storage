@@ -36,7 +36,11 @@ from ._restic import (
 )
 from ._sample import DEFAULT_MAX_TENANT_FILES, dump_file, sample_snapshot, tenant_nodes
 from ._status import read_status, record_stage, run_log
-from ._watchdog import DEFAULT_RESTORE_TIMEOUT, DEFAULT_STALL_SECONDS, run_restic_watched
+from ._watchdog import (
+    DEFAULT_RESTORE_TIMEOUT,
+    DEFAULT_STALL_SECONDS,
+    run_restic_watched,
+)
 
 #: Marker in a restore-test scratch directory. Cleanup removes a directory
 #: only when this marker holds this run's id.
@@ -73,10 +77,14 @@ def restore(
     timeout: float | None = DEFAULT_RESTORE_TIMEOUT,
     runner: Runner = subprocess.run,
     stall_seconds: float = DEFAULT_STALL_SECONDS,
+    exclude_xattrs: Sequence[str] = (),
 ) -> Path:
     """Restore into an empty (or absent) ``target`` with ``--verify``. Never overwrites.
 
     ``includes`` are snapshot-internal paths (as ``restic ls`` prints them).
+    ``exclude_xattrs`` are passed as ``--exclude-xattr`` patterns; ``("*",)``
+    restores no extended attributes at all (restic then neither sets nor
+    removes them on the target).
     """
     target = Path(target)
     if target.exists() and any(target.iterdir()):
@@ -93,6 +101,8 @@ def restore(
         "--retry-lock",
         LOCK_WAIT,
     ]
+    for pattern in exclude_xattrs:
+        args += ["--exclude-xattr", pattern]
     include_file = None
     if includes:
         include_file = target.parent / f".{target.name}.includes"
@@ -233,9 +243,14 @@ def restore_test(
     runner: Runner = subprocess.run,
     max_tenant_files: int = DEFAULT_MAX_TENANT_FILES,
     stall_seconds: float = DEFAULT_STALL_SECONDS,
+    restore_xattrs: bool = False,
 ) -> RestoreTestResult:
     """Restore a random tenant (at most ``max_tenant_files`` files) whole, plus
     ``sample`` random files fetched one by one, from the latest snapshot; prove them.
+
+    Extended attributes are NOT restored by default (``restore_xattrs``): the
+    test proves file content, and on 2026-12-04 restoring xattrs onto a vendor
+    ext4 volume crashed the host kernel in ``removexattr`` five times.
 
     Bounded memory: one streaming pass over ``restic ls`` (reservoir sample and
     per-tenant counts), then a listing of the chosen tenant only.
@@ -259,8 +274,15 @@ def restore_test(
             # The tenant is restored as a DIRECTORY (one include): a file list
             # drops empty directories, and a git repository without its empty
             # objects/ or refs/heads/ is "not a git repository".
-            restore(repo, target, includes=[tenant], timeout=timeout or DEFAULT_RESTORE_TIMEOUT,
-                    runner=runner, stall_seconds=stall_seconds)
+            restore(
+                repo,
+                target,
+                includes=[tenant],
+                timeout=timeout or DEFAULT_RESTORE_TIMEOUT,
+                runner=runner,
+                stall_seconds=stall_seconds,
+                exclude_xattrs=() if restore_xattrs else ("*",),
+            )
             by_path.update({n["path"]: n for n in tenant_nodes(repo, tenant)})
         target.mkdir(parents=True, exist_ok=True)
         for node in picked.sample:
