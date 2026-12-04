@@ -7,6 +7,17 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-04
+
+- **`snapshot restore-test` fails loudly instead of hanging.** On
+  2026-12-04 a prod `restic restore` of one directory sat for 3 h with every
+  thread waiting, so the test never reported and the alarm stayed quiet.
+  Restores now run under a watchdog: under 1 MiB read+written within
+  `--stall-minutes` (default 10), or past the wall-clock timeout (default
+  4 h, or `--timeout`), kills restic and records the restore test as FAILED
+  with the reason, which `alarm --snapshot-status` turns into CRITICAL.
+  Each sampled-file `restic dump` is bounded at 900 s.
+
 ## [0.7.3] - 2026-12-04
 
 - **`snapshot restore-test` runs in bounded memory and minutes on large

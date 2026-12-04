@@ -36,6 +36,7 @@ from ._restic import (
 )
 from ._sample import DEFAULT_MAX_TENANT_FILES, dump_file, sample_snapshot, tenant_nodes
 from ._status import read_status, record_stage, run_log
+from ._watchdog import DEFAULT_RESTORE_TIMEOUT, DEFAULT_STALL_SECONDS, run_restic_watched
 
 #: Marker in a restore-test scratch directory. Cleanup removes a directory
 #: only when this marker holds this run's id.
@@ -69,8 +70,9 @@ def restore(
     *,
     snapshot: str = "latest",
     includes: Sequence[str] = (),
-    timeout: float | None = None,
+    timeout: float | None = DEFAULT_RESTORE_TIMEOUT,
     runner: Runner = subprocess.run,
+    stall_seconds: float = DEFAULT_STALL_SECONDS,
 ) -> Path:
     """Restore into an empty (or absent) ``target`` with ``--verify``. Never overwrites.
 
@@ -97,7 +99,7 @@ def restore(
         include_file.write_text("\n".join(includes) + "\n", encoding="utf-8")
         args += ["--include-file", str(include_file)]
     try:
-        checked(run_restic(repo, args, timeout=timeout, runner=runner), "restore")
+        run_restic_watched(repo, args, timeout=timeout, stall_seconds=stall_seconds)
     finally:
         if include_file is not None:
             include_file.unlink(missing_ok=True)
@@ -230,6 +232,7 @@ def restore_test(
     timeout: float | None = None,
     runner: Runner = subprocess.run,
     max_tenant_files: int = DEFAULT_MAX_TENANT_FILES,
+    stall_seconds: float = DEFAULT_STALL_SECONDS,
 ) -> RestoreTestResult:
     """Restore a random tenant (at most ``max_tenant_files`` files) whole, plus
     ``sample`` random files fetched one by one, from the latest snapshot; prove them.
@@ -256,7 +259,8 @@ def restore_test(
             # The tenant is restored as a DIRECTORY (one include): a file list
             # drops empty directories, and a git repository without its empty
             # objects/ or refs/heads/ is "not a git repository".
-            restore(repo, target, includes=[tenant], timeout=timeout, runner=runner)
+            restore(repo, target, includes=[tenant], timeout=timeout or DEFAULT_RESTORE_TIMEOUT,
+                    runner=runner, stall_seconds=stall_seconds)
             by_path.update({n["path"]: n for n in tenant_nodes(repo, tenant)})
         target.mkdir(parents=True, exist_ok=True)
         for node in picked.sample:
