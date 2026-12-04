@@ -34,6 +34,7 @@ from ._restic import (
     latest_snapshot,
     run_restic,
 )
+from ._sample import DEFAULT_MAX_TENANT_FILES, dump_file, sample_snapshot, tenant_nodes
 from ._status import read_status, record_stage, run_log
 
 #: Marker in a restore-test scratch directory. Cleanup removes a directory
@@ -228,29 +229,20 @@ def restore_test(
     keep_scratch: bool = False,
     timeout: float | None = None,
     runner: Runner = subprocess.run,
+    max_tenant_files: int = DEFAULT_MAX_TENANT_FILES,
 ) -> RestoreTestResult:
-    """Restore a random tenant + ``sample`` random files from the latest snapshot; prove them."""
+    """Restore a random tenant (at most ``max_tenant_files`` files) whole, plus
+    ``sample`` random files fetched one by one, from the latest snapshot; prove them.
+
+    Bounded memory: one streaming pass over ``restic ls`` (reservoir sample and
+    per-tenant counts), then a listing of the chosen tenant only.
+    """
     rng = random.Random(seed)
     try:
-        snap, nodes = list_nodes(repo, runner=runner)
-        files = [n for n in nodes if n.get("type") == "file"]
-        if not files:
+        picked = sample_snapshot(repo, sample=sample, rng=rng)
+        if not picked.files_seen:
             raise SnapshotError("latest snapshot holds no files")
-        tenants = tenant_dirs(snap, nodes)
-        tenant = rng.choice(tenants) if tenants else None
-        chosen = rng.sample(files, min(sample, len(files)))
-        if tenant:
-            chosen += [n for n in files if n["path"].startswith(tenant + "/")]
-        by_path = {n["path"]: n for n in chosen}
-        # Restore the tenant as a DIRECTORY, not as a list of its files: a list
-        # drops empty directories, and a git repository without its empty
-        # objects/ or refs/heads/ is "not a git repository" (an unborn repo has
-        # nothing else). Measured in the 2026-12-04 rehearsal.
-        includes = sorted(
-            set(by_path) - {p for p in by_path if tenant and p.startswith(tenant + "/")}
-        )
-        if tenant:
-            includes.append(tenant)
+        tenant = picked.pick_tenant(rng, max_tenant_files)
 
         scratch_root = Path(scratch_root)
         scratch_root.mkdir(parents=True, exist_ok=True)
@@ -258,16 +250,24 @@ def restore_test(
         scratch = scratch_root / f"restore-test-{run_id}"
         scratch.mkdir()
         (scratch / SCRATCH_MARKER).write_text(run_id, encoding="utf-8")
-        target = restore(
-            repo,
-            scratch / "tree",
-            includes=includes,
-            timeout=timeout,
-            runner=runner,
-        )
+        target = scratch / "tree"
+        by_path: dict[str, dict] = {}
+        if tenant:
+            # The tenant is restored as a DIRECTORY (one include): a file list
+            # drops empty directories, and a git repository without its empty
+            # objects/ or refs/heads/ is "not a git repository".
+            restore(repo, target, includes=[tenant], timeout=timeout, runner=runner)
+            by_path.update({n["path"]: n for n in tenant_nodes(repo, tenant)})
+        target.mkdir(parents=True, exist_ok=True)
+        for node in picked.sample:
+            path = node["path"]
+            if path in by_path:
+                continue
+            dump_file(repo, path, target / path.lstrip("/"), timeout=timeout)
+            by_path[path] = node
 
         result = RestoreTestResult(
-            snapshot=str(snap.get("short_id", "")),
+            snapshot=str(picked.snapshot.get("short_id", "")),
             tenant=tenant,
             sampled_files=len(by_path),
         )
