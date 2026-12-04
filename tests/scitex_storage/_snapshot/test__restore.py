@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import subprocess
 
+import pytest
+
 from scitex_storage._snapshot import (
     SnapshotRefused,
     apply_create,
@@ -178,3 +180,38 @@ def test_repo_status_names_the_latest_snapshot(source, repo):
     facts = repo_status(repo)
     # Assert
     assert facts["latest"] == result.snapshot_id
+
+
+@pytest.fixture
+def xattr_file(source):
+    """A source file carrying a user xattr (skip where the fs has none)."""
+    import os
+
+    path = source / "user0" / "proj" / "file0.txt"
+    try:
+        os.setxattr(path, "user.stx_test", b"1")
+    except OSError:
+        pytest.skip("filesystem under tmp_path does not support user xattrs")
+    return path
+
+
+def test_restore_excluding_xattrs_restores_none(xattr_file, source, repo, tmp_path):
+    # Arrange
+    import os
+
+    _snap(source, repo)
+    # Act
+    target = restore(repo, tmp_path / "restored", exclude_xattrs=("*",))
+    # Assert
+    assert "user.stx_test" not in os.listxattr(target / str(xattr_file).lstrip("/"))
+
+
+def test_restore_keeps_xattrs_by_default(xattr_file, source, repo, tmp_path):
+    # Arrange
+    import os
+
+    _snap(source, repo)
+    # Act
+    target = restore(repo, tmp_path / "restored")
+    # Assert
+    assert "user.stx_test" in os.listxattr(target / str(xattr_file).lstrip("/"))
