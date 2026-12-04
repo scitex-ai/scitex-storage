@@ -242,4 +242,33 @@ def mark_failed_cmd(c: SnapshotContext, stage, detail):
     )
 
 
+@snapshot_group.command(
+    "mark-succeeded",
+    **spec_command_kwargs(
+        summary="Mark a stage succeeded (the unit's last ExecStart=).",
+        examples=(
+            (
+                "{prog} snapshot --repo R --password-file PW --status-file S "
+                "mark-succeeded --detail scitex-backup-snapshot.service",
+                "mark the whole scheduled run successful",
+            ),
+        ),
+    ),
+)
+@click.option("--stage", type=click.Choice(STAGES), default="unit", show_default=True)
+@click.option("--detail", required=True, help="What succeeded (e.g. the unit name).")
+@click.pass_obj
+def mark_succeeded_cmd(c: SnapshotContext, stage, detail):
+    if not c.status_file:
+        raise click.UsageError(
+            "--status-file (or $SCITEX_STORAGE_SNAPSHOT_STATUS) is required"
+        )
+    record_stage(c.status_file, stage, True, detail)
+    emit(
+        {"recorded": True, "stage": stage, "detail": detail},
+        c.as_json,
+        f"marked succeeded: {stage}: {detail}",
+    )
+
+
 # EOF

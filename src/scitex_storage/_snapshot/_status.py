@@ -24,9 +24,23 @@ from ._restic import now_iso
 
 STATUS_SCHEMA = "scitex-storage.snapshot-status/v1"
 
-#: Stages recorded in the status file, in pipeline order. ``unit`` is a
-#: failure reported from outside the verbs (systemd OnFailure, a timeout).
+#: Stages recorded in the status file, in pipeline order. ``unit`` is the
+#: verdict on the whole scheduled run, reported from outside the verbs:
+#: ``mark-failed`` from systemd ``OnFailure=`` (or a timeout), and
+#: ``mark-succeeded`` as the unit's last ``ExecStart=``. Without the success
+#: mark, an old failure would sit in the file for ever.
 STAGES = ("create", "copy", "verify", "prune", "restore_test", "unit")
+
+#: Who ran the verb. systemd sets ``INVOCATION_ID`` for every unit it starts,
+#: so a verb run by hand records ``cli`` and the alarm can tell a scheduled run
+#: from a manual one (a manual success must not hide a broken timer).
+VIA_SYSTEMD = "systemd"
+VIA_CLI = "cli"
+
+
+def invoked_via() -> str:
+    """``systemd`` inside a systemd unit, otherwise ``cli``."""
+    return VIA_SYSTEMD if os.environ.get("INVOCATION_ID") else VIA_CLI
 
 
 def read_status(path: str | Path) -> dict:
@@ -48,7 +62,9 @@ def record_stage(
     """Merge one stage verdict into the status file (atomic, locked).
 
     ``last_success_at`` advances only on a successful ``create``: it is the
-    recovery point. ``last_failure_at``/``last_error`` record any stage.
+    recovery point. ``last_failure_at``/``last_error`` record the most recent
+    failure of any stage: they are history, not current state -- the current
+    state is ``stages``. Every verdict carries ``via`` (:func:`invoked_via`).
     A ``None`` path records nothing (library callers without a status file).
     """
     if path is None:
@@ -64,7 +80,13 @@ def record_stage(
         status["host"] = gethostname()
         status["updated_at"] = now
         stages = status.setdefault("stages", {})
-        stages[stage] = {"ok": bool(ok), "at": now, "detail": detail, **facts}
+        stages[stage] = {
+            "ok": bool(ok),
+            "at": now,
+            "detail": detail,
+            "via": invoked_via(),
+            **facts,
+        }
         if ok and stage == "create":
             status["last_success_at"] = now
             if facts.get("snapshot_time"):

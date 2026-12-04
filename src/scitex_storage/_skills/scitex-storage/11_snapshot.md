@@ -30,7 +30,7 @@ Writes preview by default; `--yes` applies; `--dry-run` wins.
 | `validate [--read-data-subset 10%]` | `restic check` | |
 | `restore-test --scratch DIR [--sample 200] [--seed N] --yes` | restore a random tenant + sample, sha256 vs unchanged live files, `git fsck` restored repos; removes only its own marked scratch dir | |
 | `restore [SNAP] --target DIR [--include P] --yes` | restore with `--verify` | non-empty target (never overwrites) |
-| `status [--json]` / `mark-failed --detail TEXT [--stage unit]` | read / mark failure for systemd `OnFailure=` | |
+| `status [--json]` / `mark-failed --detail TEXT [--stage unit]` / `mark-succeeded --detail TEXT [--stage unit]` | read / mark failure for systemd `OnFailure=` / mark success as the unit's last `ExecStart=` | |
 
 Exit codes: 40 refused, 41 restic failed, 42 restore test failed, 43 snapshot
 incomplete (restic rc 3: unreadable files). `--include` paths are
@@ -38,14 +38,23 @@ snapshot-internal (as `restic ls` prints them, i.e. absolute source paths).
 
 ## Status file and alarm
 
-Each applied stage writes `{ok, at, detail, ...}` under `stages.<name>` of the
-status file (0644, no secrets). `last_success_at` advances only on a successful
-`create`. `alarm --snapshot-status S [--snapshot-max-age-hours 26]
+Each applied stage writes `{ok, at, detail, via, ...}` under `stages.<name>` of
+the status file (0644, no secrets). `via` is `systemd` inside a unit (systemd
+sets `INVOCATION_ID`) and `cli` for a run by hand. `last_success_at` advances
+only on a successful `create`; `last_failure_at`/`last_error` are the most
+recent failure (history -- the current state is `stages`). `alarm
+--snapshot-status S [--snapshot-max-age-hours 26]
 [--restore-test-max-age-days 8]` turns it into one alarm row
 (`snapshot:<path>`): missing/unreadable or never succeeded -> CRITICAL; last
 success older than H -> WARN, 2H -> CRITICAL; any failed stage -> CRITICAL
-(a `unit` failure older than the last success is superseded); stale copy or
-restore test -> WARN. The backup user therefore needs no mail credential.
+(a `unit` failure is cleared by `mark-succeeded` or by a later successful
+`create` run by systemd -- a manual `create` does NOT clear it, because it
+proves the backup runs, not the timer); stale copy or restore test -> WARN.
+The backup user therefore needs no mail credential.
+
+Unit shape: `OnFailure=` runs `mark-failed --detail %n`; the LAST `ExecStart=`
+is `mark-succeeded --detail <unit>`, so every finished run leaves a truthful
+`unit` verdict.
 
 ## Rules
 

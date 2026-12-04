@@ -114,7 +114,9 @@ def test_restore_test_exits_zero_after_a_snapshot(env):
     _run(env, "init", "--yes")
     _run(env, "create", env["source"], "--yes")
     # Act
-    result = _run(env, "restore-test", "--scratch", str(env["tmp"] / "scratch"), "--yes")
+    result = _run(
+        env, "restore-test", "--scratch", str(env["tmp"] / "scratch"), "--yes"
+    )
     # Assert
     assert result.exit_code == 0
 
@@ -126,6 +128,16 @@ def test_mark_failed_marks_the_unit_failed(env):
     _run(env, "mark-failed", "--detail", detail)
     # Assert
     assert json.loads(open(env["status"]).read())["stages"]["unit"]["ok"] is False
+
+
+def test_mark_succeeded_clears_the_unit_failure(env):
+    # Arrange
+    detail = "scitex-backup-snapshot.service"
+    _run(env, "mark-failed", "--detail", detail)
+    # Act
+    _run(env, "mark-succeeded", "--detail", detail)
+    # Assert
+    assert json.loads(open(env["status"]).read())["stages"]["unit"]["ok"] is True
 
 
 def test_status_json_names_latest_snapshot(env):

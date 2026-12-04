@@ -7,6 +7,23 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-04
+
+- **Fix: a `unit` failure in the snapshot status file stayed for ever.**
+  Only `mark-failed` (systemd `OnFailure=`) wrote the `unit` stage, so a later
+  good run left `unit: ok:false` and `last_error` pointing at an old failure.
+  The alarm hid it by comparing times, which also let a manual `create` hide
+  a broken timer.
+  - New verb `snapshot mark-succeeded --detail TEXT [--stage unit]`, meant
+    as the unit's last `ExecStart=`; every finished run now leaves a truthful
+    `unit` verdict.
+  - Every stage verdict records `via`: `systemd` (systemd's `INVOCATION_ID`
+    is set) or `cli` (a run by hand).
+  - Alarm: a `unit` failure is cleared by `mark-succeeded` or a later
+    successful `create` run by systemd; a manual `create` no longer clears it
+    (the reason says so). Verdicts without `via` (older files) count as
+    scheduled, as before.
+
 ## [0.8.0] - 2026-12-04
 
 - **New verb `worktree reclaim [REPO ...]`: remove finished linked git
