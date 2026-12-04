@@ -1,0 +1,137 @@
+"""``scitex-storage snapshot`` end to end through the real CLI and real restic."""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import shutil
+
+import pytest
+from click.testing import CliRunner
+
+from scitex_storage._cli import main
+from scitex_storage._cli._snapshot_base import (
+    EXIT_SNAPSHOT_REFUSED,
+)
+
+
+@pytest.fixture
+def env(tmp_path):
+    if not (os.environ.get("SCITEX_STORAGE_RESTIC") or shutil.which("restic")):
+        pytest.skip(
+            "restic not installed (CI installs it); this is not snapshot coverage"
+        )
+    password = tmp_path / "pw"
+    password.write_text(secrets.token_urlsafe(32))
+    source = tmp_path / "users" / "alice"
+    source.mkdir(parents=True)
+    (source / "a.txt").write_text("alpha")
+    home = tmp_path / "home"
+    home.mkdir()
+    return {
+        "repo": str(tmp_path / "repo"),
+        "pw": str(password),
+        "source": str(tmp_path / "users"),
+        "status": str(tmp_path / "status.json"),
+        "env": {"HOME": str(home), "RESTIC_CACHE_DIR": str(tmp_path / "cache")},
+        "tmp": tmp_path,
+    }
+
+
+def _run(env, *args):
+    base = [
+        "snapshot",
+        "--repo",
+        env["repo"],
+        "--password-file",
+        env["pw"],
+        "--status-file",
+        env["status"],
+    ]
+    return CliRunner().invoke(main, [*base, *args], env=env["env"])
+
+
+def test_init_without_yes_writes_nothing(env):
+    # Arrange
+    repo = env["tmp"] / "repo"
+    # Act
+    _run(env, "init")
+    # Assert
+    assert not repo.exists()
+
+
+def test_init_with_yes_creates_the_repository(env):
+    # Arrange
+    config = env["tmp"] / "repo" / "config"
+    # Act
+    _run(env, "init", "--yes")
+    # Assert
+    assert config.is_file()
+
+
+def test_create_preview_does_not_snapshot(env):
+    # Arrange
+    _run(env, "init", "--yes")
+    # Act
+    _run(env, "create", env["source"])
+    # Assert
+    assert not os.path.exists(env["status"])
+
+
+def test_create_with_yes_records_success(env):
+    # Arrange
+    _run(env, "init", "--yes")
+    # Act
+    _run(env, "create", env["source"], "--yes")
+    # Assert
+    assert json.loads(open(env["status"]).read())["stages"]["create"]["ok"] is True
+
+
+def test_dry_run_wins_over_yes(env):
+    # Arrange
+    _run(env, "init", "--yes")
+    # Act
+    _run(env, "create", env["source"], "--yes", "--dry-run")
+    # Assert
+    assert not os.path.exists(env["status"])
+
+
+def test_create_of_empty_source_exits_refused(env):
+    # Arrange
+    _run(env, "init", "--yes")
+    empty = env["tmp"] / "empty"
+    empty.mkdir()
+    # Act
+    result = _run(env, "create", str(empty), "--yes")
+    # Assert
+    assert result.exit_code == EXIT_SNAPSHOT_REFUSED
+
+
+def test_restore_test_exits_zero_after_a_snapshot(env):
+    # Arrange
+    _run(env, "init", "--yes")
+    _run(env, "create", env["source"], "--yes")
+    # Act
+    result = _run(env, "restore-test", "--scratch", str(env["tmp"] / "scratch"), "--yes")
+    # Assert
+    assert result.exit_code == 0
+
+
+def test_mark_failed_marks_the_unit_failed(env):
+    # Arrange
+    detail = "scitex-backup-snapshot.service"
+    # Act
+    _run(env, "mark-failed", "--detail", detail)
+    # Assert
+    assert json.loads(open(env["status"]).read())["stages"]["unit"]["ok"] is False
+
+
+def test_status_json_names_latest_snapshot(env):
+    # Arrange
+    _run(env, "init", "--yes")
+    _run(env, "create", env["source"], "--yes")
+    # Act
+    result = _run(env, "--json", "status")
+    # Assert
+    assert json.loads(result.output)["latest"]

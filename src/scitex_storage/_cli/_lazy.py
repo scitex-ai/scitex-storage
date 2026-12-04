@@ -76,6 +76,7 @@ VERB_REGISTRY: dict[str, str] = {
     "verify-content": "._verify_content_cmd:verify_content_cmd",
     "fleet-status": "._fleet_status_cmd:fleet_status_cmd",
     "alarm": "._alarm_cmd:alarm_cmd",
+    "snapshot": "._snapshot_cmd:snapshot_group",
     # NOTE: `list-python-apis`, `mcp` and `skills` are deliberately NOT here --
     # they are attached eagerly in __init__.py. See the comment there.
     "gui": "._gui_cmd:gui_group",
