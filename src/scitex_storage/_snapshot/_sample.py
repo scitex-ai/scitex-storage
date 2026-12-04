@@ -26,6 +26,9 @@ from ._restic import _env as restic_env
 #: A tenant is restored whole only if it holds at most this many files.
 DEFAULT_MAX_TENANT_FILES = 20_000
 
+#: A single sampled file must come back within this many seconds.
+DUMP_TIMEOUT = 900.0
+
 
 def stream_nodes(
     repo: Repo, snapshot: str = "latest", *, paths: tuple[str, ...] = ()
@@ -149,16 +152,15 @@ def dump_file(
     for option in repo.options:
         command += ["-o", option]
     command += ["dump", "--retry-lock", LOCK_WAIT, snapshot, path]
-    with open(target, "wb") as stream:
-        proc = subprocess.run(
-            command,
-            env=restic_env(repo.password_file),
-            stdout=stream,
-            stderr=subprocess.PIPE,
-            text=False,
-            timeout=timeout,
-            check=False,
-        )
+    try:
+        with open(target, "wb") as stream:
+            proc = subprocess.run(command, env=restic_env(repo.password_file), stdout=stream,
+                                  stderr=subprocess.PIPE, text=False,
+                                  timeout=DUMP_TIMEOUT if timeout is None else timeout,
+                                  check=False)
+    except subprocess.TimeoutExpired as exc:
+        target.unlink(missing_ok=True)
+        raise SnapshotError(f"dump {path}: no result within {exc.timeout:.0f} s; restic killed") from exc
     if proc.returncode != 0:
         target.unlink(missing_ok=True)
         message = (proc.stderr or b"").decode(errors="replace").strip()[-300:]

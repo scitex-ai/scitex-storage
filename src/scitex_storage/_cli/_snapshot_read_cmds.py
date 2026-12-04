@@ -98,11 +98,18 @@ def validate_cmd(c: SnapshotContext, read_data_subset, local_json):
 @click.option(
     "--keep-scratch", is_flag=True, help="Leave the restored tree for inspection."
 )
+@click.option(
+    "--stall-minutes",
+    type=click.FloatRange(min=0.1),
+    default=10.0,
+    show_default=True,
+    help="Kill restic and FAIL when it reads/writes under 1 MiB for this long.",
+)
 @yes_option
 @dry_run_option
 @click.pass_obj
 def restore_test_cmd(
-    c: SnapshotContext, scratch, sample, seed, keep_scratch, yes, dry_run
+    c: SnapshotContext, scratch, sample, seed, keep_scratch, stall_minutes, yes, dry_run
 ):
     if not applies(yes, dry_run):
         emit(
@@ -120,6 +127,7 @@ def restore_test_cmd(
             status_path=c.status_file,
             keep_scratch=keep_scratch,
             timeout=c.timeout,
+            stall_seconds=stall_minutes * 60,
         )
     except SnapshotError as exc:
         fail(exc, c.as_json)
