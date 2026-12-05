@@ -10,6 +10,7 @@ from scitex_storage._snapshot._restic import (
     json_lines,
     latest_snapshot,
     restic_binary,
+    restic_command,
 )
 
 from .conftest import capture, environ
@@ -99,3 +100,40 @@ def test_wrong_password_raises_with_restic_code(repo, tmp_path):
     error = capture(lambda: latest_snapshot(Repo(repo.location, str(wrong))))
     # Assert
     assert getattr(error, "code", None) == RESTIC_EXIT_BAD_PASSWORD
+
+
+def _fake_restic(tmp_path):
+    fake = tmp_path / "restic"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    return str(fake)
+
+
+def test_no_lock_repo_adds_global_no_lock(tmp_path):
+    # Arrange
+    repo = Repo("sftp:mirror:repo", "/pw", no_lock=True)
+    # Act
+    with environ(SCITEX_STORAGE_RESTIC=_fake_restic(tmp_path)):
+        command = restic_command(repo, ["ls", "--json", "latest"])
+    # Assert
+    assert "--no-lock" in command
+
+
+def test_no_lock_repo_drops_retry_lock_pair(tmp_path):
+    # Arrange
+    repo = Repo("sftp:mirror:repo", "/pw", no_lock=True)
+    # Act
+    with environ(SCITEX_STORAGE_RESTIC=_fake_restic(tmp_path)):
+        command = restic_command(repo, ["ls", "--retry-lock", "10m", "latest"])
+    # Assert
+    assert command[-2:] == ["ls", "latest"] and "--retry-lock" not in command
+
+
+def test_locked_repo_keeps_retry_lock(tmp_path):
+    # Arrange
+    repo = Repo("/repo", "/pw")
+    # Act
+    with environ(SCITEX_STORAGE_RESTIC=_fake_restic(tmp_path)):
+        command = restic_command(repo, ["ls", "--retry-lock", "10m", "latest"])
+    # Assert
+    assert "--retry-lock" in command and "--no-lock" not in command
