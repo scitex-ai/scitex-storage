@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
 
-from ._restic import LOCK_WAIT, Repo, SnapshotError, restic_binary
+from ._restic import LOCK_WAIT, Repo, SnapshotError, restic_command
 from ._restic import _env as restic_env
 
 #: A tenant is restored whole only if it holds at most this many files.
@@ -38,13 +38,10 @@ def stream_nodes(
     ``paths`` limits the listing to those directories (recursively).
     Memory stays O(1) per node; the process is reaped and its exit checked.
     """
-    command = [restic_binary(), "-r", repo.location]
-    for option in repo.options:
-        command += ["-o", option]
-    command += ["ls", "--json", "--retry-lock", LOCK_WAIT]
+    args = ["ls", "--json", "--retry-lock", LOCK_WAIT]
     if paths:
-        command += ["--recursive"]
-    command += [snapshot, *paths]
+        args += ["--recursive"]
+    command = restic_command(repo, [*args, snapshot, *paths])
     proc = subprocess.Popen(
         command,
         env=restic_env(repo.password_file),
@@ -148,19 +145,23 @@ def dump_file(
 ) -> None:
     """Write one file from the snapshot to ``target`` with ``restic dump``."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    command = [restic_binary(), "-r", repo.location]
-    for option in repo.options:
-        command += ["-o", option]
-    command += ["dump", "--retry-lock", LOCK_WAIT, snapshot, path]
+    command = restic_command(repo, ["dump", "--retry-lock", LOCK_WAIT, snapshot, path])
     try:
         with open(target, "wb") as stream:
-            proc = subprocess.run(command, env=restic_env(repo.password_file), stdout=stream,
-                                  stderr=subprocess.PIPE, text=False,
-                                  timeout=DUMP_TIMEOUT if timeout is None else timeout,
-                                  check=False)
+            proc = subprocess.run(
+                command,
+                env=restic_env(repo.password_file),
+                stdout=stream,
+                stderr=subprocess.PIPE,
+                text=False,
+                timeout=DUMP_TIMEOUT if timeout is None else timeout,
+                check=False,
+            )
     except subprocess.TimeoutExpired as exc:
         target.unlink(missing_ok=True)
-        raise SnapshotError(f"dump {path}: no result within {exc.timeout:.0f} s; restic killed") from exc
+        raise SnapshotError(
+            f"dump {path}: no result within {exc.timeout:.0f} s; restic killed"
+        ) from exc
     if proc.returncode != 0:
         target.unlink(missing_ok=True)
         message = (proc.stderr or b"").decode(errors="replace").strip()[-300:]

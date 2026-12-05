@@ -26,6 +26,9 @@ EXIT_SNAPSHOT_INCOMPLETE = 43
 MIB = 1 << 20
 GIB = 1 << 30
 
+#: Verbs that write to a repository and so need restic's lock (no --no-lock).
+WRITE_VERBS = frozenset({"init", "create", "copy", "prune"})
+
 
 class SnapshotContext:
     """What every subcommand needs: the repository and output choices."""
@@ -113,11 +116,30 @@ dry_run_option = click.option(
     default=None,
     help="Seconds before a restic call is abandoned.",
 )
+@click.option(
+    "--no-lock",
+    is_flag=True,
+    help=(
+        "Open the repository without restic's lock files, for read-only access "
+        "to a mirror (e.g. read-only sftp). Reading verbs only; "
+        f"{', '.join(sorted(WRITE_VERBS))} refuse it."
+    ),
+)
 @click.option("--json", "as_json", is_flag=True, help="Emit JSON.")
 @click.pass_context
-def snapshot_group(ctx, repo, password_file, options, status_file, timeout, as_json):
+def snapshot_group(
+    ctx, repo, password_file, options, status_file, timeout, no_lock, as_json
+):
+    if no_lock and ctx.invoked_subcommand in WRITE_VERBS:
+        raise click.UsageError(
+            f"--no-lock is for reading a repository; `{ctx.invoked_subcommand}` "
+            "writes to it and needs restic's lock"
+        )
     ctx.obj = SnapshotContext(
-        Repo(repo, password_file, tuple(options)), status_file, as_json, timeout
+        Repo(repo, password_file, tuple(options), no_lock=no_lock),
+        status_file,
+        as_json,
+        timeout,
     )
 
 

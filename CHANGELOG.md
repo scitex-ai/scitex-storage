@@ -7,6 +7,18 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-05
+
+- **New `snapshot --no-lock`: read a repository without restic's lock
+  files.** Verifying an offsite copy with least privilege means a key that
+  can only read (read-only sftp, `sftp-server -R`), and restic's restore and
+  check refuse such a repository because they write a lock file. `--no-lock`
+  is a group option for the reading verbs (`restore-test`, `restore`,
+  `validate`, `status`); `init`, `create`, `copy` and `prune` refuse it.
+  - `Repo(no_lock=True)` in the Python API; one helper, `restic_command`,
+    now builds every restic argv (it adds restic's `--no-lock` and drops the
+    `--retry-lock` pair, which restic refuses alongside it).
+
 ## [0.8.1] - 2026-12-04
 
 - **Fix: a `unit` failure in the snapshot status file stayed for ever.**

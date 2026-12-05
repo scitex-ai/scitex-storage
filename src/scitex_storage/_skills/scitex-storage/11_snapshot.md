@@ -36,6 +36,12 @@ Exit codes: 40 refused, 41 restic failed, 42 restore test failed, 43 snapshot
 incomplete (restic rc 3: unreadable files). `--include` paths are
 snapshot-internal (as `restic ls` prints them, i.e. absolute source paths).
 
+`snapshot --no-lock VERB` opens the repository without restic's lock files, for
+read-only access to a mirror (e.g. an offsite copy behind read-only sftp,
+`sftp-server -R`), so a restore test can prove the copy with a key that cannot
+write. Reading verbs only (`restore-test`, `restore`, `validate`, `status`);
+`init`, `create`, `copy` and `prune` refuse it (exit 2).
+
 ## Status file and alarm
 
 Each applied stage writes `{ok, at, detail, via, ...}` under `stages.<name>` of

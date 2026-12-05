@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Callable, Sequence
 
-from ._restic import Repo, SnapshotError, error_text, restic_binary
+from ._restic import Repo, SnapshotError, error_text, restic_command
 from ._restic import _env as restic_env
 
 DEFAULT_STALL_SECONDS = 600.0
@@ -40,7 +40,8 @@ def io_bytes(pid: int) -> int | None:
     """
     try:
         fields = dict(
-            line.split(":", 1) for line in Path(f"/proc/{pid}/io").read_text().splitlines()
+            line.split(":", 1)
+            for line in Path(f"/proc/{pid}/io").read_text().splitlines()
         )
         return int(fields["rchar"]) + int(fields["wchar"])
     except (OSError, ValueError, KeyError):
@@ -66,15 +67,14 @@ def run_restic_watched(
     ``stall_seconds`` is a stall. When it cannot be read, only the wall-clock
     timeout applies.
     """
-    command = [restic_binary(), "-r", repo.location]
-    for option in repo.options:
-        command += ["-o", option]
-    command += list(args)
+    command = restic_command(repo, args)
     # Output goes to temporary files, not pipes: a full pipe buffer would block
     # restic and turn the watchdog's own plumbing into the stall it detects.
     out = tempfile.TemporaryFile(mode="w+")
     err = tempfile.TemporaryFile(mode="w+")
-    proc = subprocess.Popen(command, env=restic_env(repo.password_file), stdout=out, stderr=err)
+    proc = subprocess.Popen(
+        command, env=restic_env(repo.password_file), stdout=out, stderr=err
+    )
     start = window_start = clock()
     window_value = progress(proc.pid)
     reason = None
@@ -82,7 +82,9 @@ def run_restic_watched(
         time.sleep(poll_seconds)
         now = clock()
         value = progress(proc.pid)
-        if value is not None and (window_value is None or value - window_value >= min_progress_bytes):
+        if value is not None and (
+            window_value is None or value - window_value >= min_progress_bytes
+        ):
             window_value, window_start = value, now
         if timeout is not None and now - start > timeout:
             reason = f"{what} exceeded {timeout:.0f} s"
@@ -94,7 +96,9 @@ def run_restic_watched(
             raise SnapshotError(f"{reason}; restic killed")
     out.seek(0)
     err.seek(0)
-    result = subprocess.CompletedProcess(command, proc.returncode, out.read(), err.read())
+    result = subprocess.CompletedProcess(
+        command, proc.returncode, out.read(), err.read()
+    )
     out.close()
     err.close()
     if result.returncode != 0:

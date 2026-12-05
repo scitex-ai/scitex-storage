@@ -130,6 +130,57 @@ def test_mark_failed_marks_the_unit_failed(env):
     assert json.loads(open(env["status"]).read())["stages"]["unit"]["ok"] is False
 
 
+def _chmod_tree(root, writable: bool):
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in [*dirnames, *filenames]:
+            path = os.path.join(dirpath, name)
+            mode = os.stat(path).st_mode
+            os.chmod(path, mode | 0o200 if writable else mode & ~0o222)
+    mode = os.stat(root).st_mode
+    os.chmod(root, mode | 0o200 if writable else mode & ~0o222)
+
+
+@pytest.fixture
+def readonly_repo(env):
+    """A repository with one snapshot, then made read-only (a mirror)."""
+    _run(env, "init", "--yes")
+    _run(env, "create", env["source"], "--yes")
+    _chmod_tree(env["repo"], writable=False)
+    try:
+        yield env
+    finally:
+        _chmod_tree(env["repo"], writable=True)
+
+
+def test_no_lock_restore_test_reads_a_readonly_repository(readonly_repo):
+    # Arrange
+    scratch = str(readonly_repo["tmp"] / "scratch")
+    # Act
+    result = _run(
+        readonly_repo, "--no-lock", "restore-test", "--scratch", scratch, "--yes"
+    )
+    # Assert
+    assert result.exit_code == 0, result.output
+
+
+def test_no_lock_validate_reads_a_readonly_repository(readonly_repo):
+    # Arrange
+    verb = "validate"
+    # Act
+    result = _run(readonly_repo, "--no-lock", verb)
+    # Assert
+    assert result.exit_code == 0, result.output
+
+
+def test_no_lock_is_refused_for_a_writing_verb(env):
+    # Arrange
+    verb = "create"
+    # Act
+    result = _run(env, "--no-lock", verb, env["source"], "--yes")
+    # Assert
+    assert result.exit_code == 2 and "--no-lock" in result.output
+
+
 def test_mark_succeeded_clears_the_unit_failure(env):
     # Arrange
     detail = "scitex-backup-snapshot.service"

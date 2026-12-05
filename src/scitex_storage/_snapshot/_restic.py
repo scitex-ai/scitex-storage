@@ -75,16 +75,38 @@ class Repo:
 
     ``location`` is anything restic accepts (a local path, ``sftp:host:/path``).
     ``options`` are passed as ``-o KEY=VALUE`` (e.g. ``sftp.args=-i KEY``).
+    ``no_lock`` opens it without restic's lock files: for READ-ONLY access to a
+    mirror (read-only sftp, append-only or read-only mount) that refuses the
+    lock file restic would write. Only reading verbs may use it.
     """
 
     location: str
     password_file: str
     options: tuple[str, ...] = ()
+    no_lock: bool = False
 
     @property
     def is_local(self) -> bool:
         head = self.location.split("/", 1)[0]
         return ":" not in head
+
+
+def restic_command(repo: Repo, args: Sequence[str]) -> list[str]:
+    """``restic -r REPO [-o OPT]... [--no-lock] ARGS`` as an argv list.
+
+    With ``repo.no_lock`` a ``--retry-lock WAIT`` pair in ``args`` is dropped:
+    there is no lock to wait for, and restic refuses the two together.
+    """
+    command = [restic_binary(), "-r", repo.location]
+    for option in repo.options:
+        command += ["-o", option]
+    args = list(args)
+    if repo.no_lock:
+        command.append("--no-lock")
+        if "--retry-lock" in args:
+            at = args.index("--retry-lock")
+            del args[at : at + 2]
+    return command + args
 
 
 def _env(password_file: str) -> dict:
@@ -107,12 +129,8 @@ def run_restic(
     runner: Runner = subprocess.run,
 ) -> subprocess.CompletedProcess:
     """Run ``restic -r REPO [-o OPT]... ARGS`` with the password file."""
-    command = [restic_binary(), "-r", repo.location]
-    for option in repo.options:
-        command += ["-o", option]
-    command += list(args)
     return runner(
-        command,
+        restic_command(repo, args),
         env=_env(repo.password_file),
         capture_output=True,
         text=True,
