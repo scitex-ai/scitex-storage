@@ -11,7 +11,8 @@ tags: [scitex-storage-snapshot]
 `backup` keeps one verified mirror. `snapshot` keeps generations: each run is
 a restic snapshot (deduplicated, always encrypted), aged out by a stated
 policy and proven by a restore test. Engine: `scitex_storage._snapshot`
-(`_restic`, `_status`, `_create`, `_maintain`, `_restore`); CLI:
+(`_restic`, `_status`, `_scope`, `_create`, `_coverage`, `_maintain`,
+`_restore`); CLI:
 `_cli/_snapshot_*`. restic is a hard runtime dependency (static release
 binary, SHA256SUMS verified; `$SCITEX_STORAGE_RESTIC` overrides PATH). There
 is no fallback engine.
@@ -24,7 +25,8 @@ Writes preview by default; `--yes` applies; `--dry-run` wins.
 | Verb | Does | Refuses |
 |---|---|---|
 | `init [--chunker-from R0] [--require-mount M]` | create a repository | existing repo; repo not on mounted M |
-| `create SRC... [--exclude P] [--tag T] [--require-mount M] [--min-file-ratio 0.5]` | `restic backup --one-file-system` | missing/empty source; fewer files than ratio x previous snapshot; repo not on mounted M |
+| `create SRC... [--exclude P] [--tag T] [--require-mount M] [--min-file-ratio 0.5] [--coverage-tolerance 0.005]` | `restic backup` scoped by mountinfo (see Scoping), then the coverage check | missing/empty/nested source; fewer files than ratio x previous snapshot; repo not on mounted M |
+| `coverage [PATH...] [--snapshot ID] [--compare-live] [--exclude P]` | files/bytes/dirs per path from `restic ls` (no restore); `--compare-live` judges against a live stat-only count | |
 | `copy --to R2 [--to-password-file] [--to-option]` | `restic copy`, then `check` R2 | (restic errors) |
 | `prune [--keep-last 3 --keep-daily 14 --keep-weekly 8 --keep-monthly 12] [--min-keep 3]` | `forget --dry-run` plan, then `forget --prune` | removing the newest snapshot; leaving < min-keep |
 | `validate [--read-data-subset 10%]` | `restic check` | |
@@ -33,14 +35,39 @@ Writes preview by default; `--yes` applies; `--dry-run` wins.
 | `status [--json]` / `mark-failed --detail TEXT [--stage unit]` / `mark-succeeded --detail TEXT [--stage unit]` | read / mark failure for systemd `OnFailure=` / mark success as the unit's last `ExecStart=` | |
 
 Exit codes: 40 refused, 41 restic failed, 42 restore test failed, 43 snapshot
-incomplete (restic rc 3: unreadable files). `--include` paths are
+incomplete (restic rc 3, or any `error` line restic reports: unreadable or
+skipped items), 44 coverage failed (the snapshot is short of the live sources,
+or `coverage` found a path absent/short). `--include` paths are
 snapshot-internal (as `restic ls` prints them, i.e. absolute source paths).
 
 `snapshot --no-lock VERB` opens the repository without restic's lock files, for
 read-only access to a mirror (e.g. an offsite copy behind read-only sftp,
 `sftp-server -R`), so a restore test can prove the copy with a key that cannot
-write. Reading verbs only (`restore-test`, `restore`, `validate`, `status`);
+write. Reading verbs only (`restore-test`, `restore`, `validate`, `status`,
+`coverage`);
 `init`, `create`, `copy` and `prune` refuse it (exit 2).
+
+## Scoping and coverage
+
+restic's `--one-file-system` compares every entry's `st_dev` with the source
+root's. On overlayfs whose layers are on different filesystems (`xino` off),
+directories report the overlay's `st_dev` and files the layer's, so the flag
+drops EVERY file and restic still exits 0 (prod, 2026-12-05: 31,266 dirs, 0 of
+133,988 files). So `create`:
+
+- excludes every mount point strictly below a source, read from
+  `/proc/self/mountinfo` (always);
+- keeps `--one-file-system` as a second guard unless a source is STACKED (an
+  entry outside those mounts and the excludes has another `st_dev` than the
+  root); the flag is per restic run, so one stacked source turns it off for the
+  run, and the mount excludes still bound every source;
+- after the backup, lists the snapshot (`restic --no-lock ls --json --long
+  --recursive ID`, unfiltered, because a path filter lists only dirs in restic
+  0.19) and compares regular files and bytes per source with a live stat-only
+  walk (same mount and user excludes) taken before and after the run. Short
+  by more than `max(tolerance x live, 10 files / 64 MiB)` of the smaller live
+  count -> exit 44, failed `create` stage. The per-source numbers are in
+  `stages.create.coverage`, so `status` and the alarm show them.
 
 ## Status file and alarm
 
@@ -69,4 +96,6 @@ is `mark-succeeded --detail <unit>`, so every finished run leaves a truthful
 - Losing the password loses every snapshot: escrow it before the first run.
 - A local repository on a separate disk should always pass `--require-mount`.
 - Tests use real restic on tmp repos (no mocks); without restic they skip,
-  which is not coverage.
+  which is not coverage. Scoping tests mount real tmpfs/overlayfs via root or
+  `sudo -n`; CI sets `SCITEX_STORAGE_TESTS_REQUIRE_MOUNTS=1` so they cannot
+  skip there.

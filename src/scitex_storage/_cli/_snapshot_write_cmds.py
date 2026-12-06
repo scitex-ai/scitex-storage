@@ -9,6 +9,7 @@ from dataclasses import asdict
 import click
 
 from .._snapshot import (
+    DEFAULT_COVERAGE_TOLERANCE,
     Repo,
     RetentionPolicy,
     SnapshotError,
@@ -19,6 +20,7 @@ from .._snapshot import (
     plan_create,
     plan_prune,
 )
+from .._snapshot._coverage import summarize
 from ._compat import spec_command_kwargs
 from ._snapshot_base import (
     EXIT_SNAPSHOT_REFUSED,
@@ -95,6 +97,17 @@ def init_cmd(
     "create",
     **spec_command_kwargs(
         summary="Snapshot SOURCES (refuses empty/shrunken sources and an unmounted repo disk).",
+        description=(
+            "Mount points below a source (from /proc/self/mountinfo) are excluded "
+            "explicitly. restic's --one-file-system is kept unless a source is "
+            "stacked: on overlayfs, files report another st_dev than dirs, and the "
+            "flag would drop every file. After the backup the snapshot is listed "
+            "(restic --no-lock ls, no restore). Each source's file count and bytes "
+            "are compared with a live stat-only count taken before and after. "
+            "Exit 44 when a source is short; exit 43 when restic exits 3 or "
+            "reports any unreadable or skipped item. Both record a failed "
+            "`create` stage."
+        ),
         examples=(
             (
                 "{prog} snapshot --repo R --password-file PW create /opt/scitex/data/users --yes",
@@ -119,6 +132,15 @@ def init_cmd(
     default=None,
     help="Refuse unless the repo is on this mounted fs.",
 )
+@click.option(
+    "--coverage-tolerance",
+    type=click.FloatRange(0, 0.5),
+    default=DEFAULT_COVERAGE_TOLERANCE,
+    show_default=True,
+    help="Fail when a source's snapshot holds fewer files or bytes than the "
+    "live count by more than this fraction (at least 10 files / 64 MiB of "
+    "slack, for files changing during the run).",
+)
 @yes_option
 @dry_run_option
 @click.pass_obj
@@ -129,6 +151,7 @@ def create_cmd(
     tags,
     min_file_ratio,
     require_mount,
+    coverage_tolerance,
     yes,
     dry_run,
 ):
@@ -140,6 +163,7 @@ def create_cmd(
             tags=tags,
             min_file_ratio=min_file_ratio,
             require_mount=require_mount,
+            coverage_tolerance=coverage_tolerance,
         )
         if not applies(yes, dry_run):
             verdict = (
@@ -151,7 +175,8 @@ def create_cmd(
                 {"applied": False, **asdict(plan)},
                 c.as_json,
                 f"{verdict} -- {plan.source_files} files ({plan.source_bytes / GIB:.2f} GiB); "
-                f"previous {plan.previous_snapshot} had {plan.previous_files}",
+                f"previous {plan.previous_snapshot} had {plan.previous_files}"
+                + _scope_line(plan),
             )
             if plan.refusals:
                 raise SystemExit(EXIT_SNAPSHOT_REFUSED)
@@ -165,15 +190,31 @@ def create_cmd(
         {"applied": True, **asdict(result)},
         c.as_json,
         f"snapshot {result.snapshot_id}: {result.total_files} files, {result.files_new} new, "
-        f"{result.files_changed} changed, {result.data_added / MIB:.1f} MiB added",
+        f"{result.files_changed} changed, {result.data_added / MIB:.1f} MiB added; "
+        f"coverage ok: {summarize(result.coverage)}",
     )
+
+
+def _scope_line(plan) -> str:
+    """How the plan scopes the backup, for the human preview."""
+    line = ""
+    if plan.stacked_sources:
+        line += f"\nstacked (no --one-file-system): {', '.join(plan.stacked_sources)}"
+    if plan.mount_excludes:
+        line += f"\nmounts excluded: {', '.join(plan.mount_excludes)}"
+    return line
 
 
 @snapshot_group.command(
     "copy",
     **spec_command_kwargs(
         summary="Copy missing snapshots to a second repository, then check it.",
-    examples=(("{prog} snapshot --repo R --password-file PW copy --to sftp:scitex-nas-02:restic/hub --yes", "copy to the second host"),),
+        examples=(
+            (
+                "{prog} snapshot --repo R --password-file PW copy --to sftp:scitex-nas-02:restic/hub --yes",
+                "copy to the second host",
+            ),
+        ),
     ),
 )
 @click.option("--to", "to_repo", required=True, help="Target repository.")
@@ -213,7 +254,12 @@ def copy_cmd(c: SnapshotContext, to_repo, to_password_file, to_options, yes, dry
     "prune",
     **spec_command_kwargs(
         summary="Age snapshots out by policy (refuses removing the newest or keeping too few).",
-    examples=(("{prog} snapshot --repo R --password-file PW prune --yes", "keep 3 last, 14 daily, 8 weekly, 12 monthly"),),
+        examples=(
+            (
+                "{prog} snapshot --repo R --password-file PW prune --yes",
+                "keep 3 last, 14 daily, 8 weekly, 12 monthly",
+            ),
+        ),
     ),
 )
 @click.option("--keep-last", type=click.IntRange(min=1), default=3, show_default=True)

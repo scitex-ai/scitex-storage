@@ -7,6 +7,48 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-06
+
+- **Fix: `snapshot create` stored no files from an overlayfs source and
+  reported success.** restic's `--one-file-system` compares each entry's
+  `st_dev` with the source root's. On overlayfs whose layers sit on different
+  filesystems (`xino` off), directories report the overlay's `st_dev` and
+  regular files the layer's, so restic skipped every file silently and exited
+  0. Measured on a host whose root is overlayfs: a snapshot of
+  `/opt/scitex/data/users` held 31,266 directories and 0 of 133,988 files.
+  - Scoping now comes from `/proc/self/mountinfo`: every mount point strictly
+    below a source is passed to restic as an explicit `--exclude`, always.
+  - `--one-file-system` is kept as a second guard unless a source is stacked
+    (an entry outside those mounts has another `st_dev` than the source root).
+    The flag is per restic run, so a stacked source turns it off for that run;
+    the mount excludes still bound every source. The plan reports
+    `stacked_sources` and `mount_excludes`.
+  - The live file count (`count_tree`, the plan's empty/shrunken checks) uses
+    the same scoping and counts regular files only, as restic's `type: file`.
+  - Nested sources (one inside another) are refused.
+- **`create` fails loudly when a snapshot lacks files.**
+  - Exit 43 and a failed `create` stage when restic exits 3 **or** reports any
+    `error` line (unreadable or skipped item), even with exit 0; the first
+    items are kept in the status file (`errors`).
+  - New coverage check after every backup: the written snapshot is listed
+    with `restic --no-lock ls --json --long --recursive ID` (unfiltered; no
+    restore) and its regular files and bytes per source are compared with a
+    live stat-only count taken before and after the run. A shortfall beyond
+    `max(--coverage-tolerance x live, 10 files / 64 MiB)` (default tolerance
+    0.005) exits **44**, records a failed `create` stage (so the alarm goes
+    CRITICAL) and does not advance `last_success_at`. Per-source numbers are
+    stored under `stages.create.coverage`; `snapshot status` prints the last
+    `create` verdict.
+- **New verb `snapshot coverage [PATH...] [--snapshot ID] [--compare-live]`.**
+  Answers "does this snapshot contain X" with files, bytes and directories
+  per path from `restic ls`, without a restore. `--compare-live` judges each
+  path against the live tree as `create` does. Reading verb: works with
+  `--no-lock`. Exit 44 when a path is absent or short.
+- Python API: `walk_source`, `SourceCount`, `snapshot_counts`,
+  `coverage_report`, `CoverageError`, `DEFAULT_COVERAGE_TOLERANCE`.
+- Tests mount real tmpfs and a split-layer overlayfs (root or `sudo -n`); the
+  CI snapshot job sets `SCITEX_STORAGE_TESTS_REQUIRE_MOUNTS=1`.
+
 ## [0.8.2] - 2026-12-05
 
 - **New `snapshot --no-lock`: read a repository without restic's lock
