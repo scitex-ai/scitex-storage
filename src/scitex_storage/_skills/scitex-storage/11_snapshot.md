@@ -26,7 +26,7 @@ Writes preview by default; `--yes` applies; `--dry-run` wins.
 |---|---|---|
 | `init [--chunker-from R0] [--require-mount M]` | create a repository | existing repo; repo not on mounted M |
 | `create SRC... [--exclude P] [--tag T] [--require-mount M] [--min-file-ratio 0.5] [--coverage-tolerance 0.005]` | `restic backup` scoped by mountinfo (see Scoping), then the coverage check | missing/empty/nested source; fewer files than ratio x previous snapshot; repo not on mounted M |
-| `coverage [PATH...] [--snapshot ID] [--compare-live] [--exclude P]` | files/bytes/dirs per path from `restic ls` (no restore); `--compare-live` judges against a live stat-only count | |
+| `count [PATH...] [--snapshot ID] [--compare-live] [--exclude P]` | files/bytes/dirs per path from `restic ls` (no restore); `--compare-live` judges against a live stat-only count | |
 | `copy --to R2 [--to-password-file] [--to-option]` | `restic copy`, then `check` R2 | (restic errors) |
 | `prune [--keep-last 3 --keep-daily 14 --keep-weekly 8 --keep-monthly 12] [--min-keep 3]` | `forget --dry-run` plan, then `forget --prune` | removing the newest snapshot; leaving < min-keep |
 | `validate [--read-data-subset 10%]` | `restic check` | |
@@ -37,14 +37,14 @@ Writes preview by default; `--yes` applies; `--dry-run` wins.
 Exit codes: 40 refused, 41 restic failed, 42 restore test failed, 43 snapshot
 incomplete (restic rc 3, or any `error` line restic reports: unreadable or
 skipped items), 44 coverage failed (the snapshot is short of the live sources,
-or `coverage` found a path absent/short). `--include` paths are
+or `count` found a path absent/short). `--include` paths are
 snapshot-internal (as `restic ls` prints them, i.e. absolute source paths).
 
 `snapshot --no-lock VERB` opens the repository without restic's lock files, for
 read-only access to a mirror (e.g. an offsite copy behind read-only sftp,
 `sftp-server -R`), so a restore test can prove the copy with a key that cannot
 write. Reading verbs only (`restore-test`, `restore`, `validate`, `status`,
-`coverage`);
+`count`);
 `init`, `create`, `copy` and `prune` refuse it (exit 2).
 
 ## Scoping and coverage

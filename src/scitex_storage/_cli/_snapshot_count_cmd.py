@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""``scitex-storage snapshot coverage``: does a snapshot contain PATH? Counts only.
+"""``scitex-storage snapshot count``: does a snapshot contain PATH? Counts only.
 
 Answers from ``restic --no-lock ls`` (files, bytes, dirs per path), so nobody
 needs a restore to check what a snapshot holds. ``--compare-live`` also
@@ -43,7 +43,7 @@ def _row_line(row: dict) -> str:
 
 
 @snapshot_group.command(
-    "coverage",
+    "count",
     **spec_command_kwargs(
         summary="Files and bytes a snapshot holds per path (restic ls, no restore).",
         description=(
@@ -56,12 +56,12 @@ def _row_line(row: dict) -> str:
         ),
         examples=(
             (
-                "{prog} snapshot --repo R --password-file PW coverage "
+                "{prog} snapshot --repo R --password-file PW count "
                 "/opt/scitex/data/users",
                 "how many files of this path the latest snapshot holds",
             ),
             (
-                "{prog} snapshot --repo R --password-file PW coverage "
+                "{prog} snapshot --repo R --password-file PW count "
                 "--snapshot 1a2b3c4d --compare-live /opt/scitex/data/users",
                 "compare one snapshot with the live tree",
             ),
@@ -90,7 +90,7 @@ def _row_line(row: dict) -> str:
 )
 @click.option("--json", "local_json", is_flag=True, help="Emit JSON.")
 @click.pass_obj
-def coverage_cmd(
+def count_cmd(
     c: SnapshotContext,
     paths,
     snapshot,

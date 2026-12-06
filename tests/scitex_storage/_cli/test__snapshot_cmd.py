@@ -202,22 +202,22 @@ def test_status_json_names_latest_snapshot(env):
     assert json.loads(result.output)["latest"]
 
 
-def test_coverage_counts_the_files_of_a_path(env):
+def test_count_reports_the_files_of_a_path(env):
     # Arrange
     _run(env, "init", "--yes")
     _run(env, "create", env["source"], "--yes")
     # Act
-    result = _run(env, "--no-lock", "--json", "coverage", env["source"])
+    result = _run(env, "--no-lock", "--json", "count", env["source"])
     # Assert
     assert json.loads(result.output)["paths"][0]["files"] == 1
 
 
-def test_coverage_of_an_absent_path_exits_44(env):
+def test_count_of_an_absent_path_exits_44(env):
     # Arrange
     _run(env, "init", "--yes")
     _run(env, "create", env["source"], "--yes")
     # Act
-    result = _run(env, "coverage", str(env["tmp"] / "absent"))
+    result = _run(env, "count", str(env["tmp"] / "absent"))
     # Assert
     assert result.exit_code == EXIT_SNAPSHOT_COVERAGE, result.output
 

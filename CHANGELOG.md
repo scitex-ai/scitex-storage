@@ -39,7 +39,7 @@ versions follow [Semantic Versioning](https://semver.org/).
     CRITICAL) and does not advance `last_success_at`. Per-source numbers are
     stored under `stages.create.coverage`; `snapshot status` prints the last
     `create` verdict.
-- **New verb `snapshot coverage [PATH...] [--snapshot ID] [--compare-live]`.**
+- **New verb `snapshot count [PATH...] [--snapshot ID] [--compare-live]`.**
   Answers "does this snapshot contain X" with files, bytes and directories
   per path from `restic ls`, without a restore. `--compare-live` judges each
   path against the live tree as `create` does. Reading verb: works with
