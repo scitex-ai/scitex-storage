@@ -31,16 +31,22 @@ DUMP_TIMEOUT = 900.0
 
 
 def stream_nodes(
-    repo: Repo, snapshot: str = "latest", *, paths: tuple[str, ...] = ()
+    repo: Repo,
+    snapshot: str = "latest",
+    *,
+    paths: tuple[str, ...] = (),
+    extra: tuple[str, ...] = (),
 ) -> Iterator[dict]:
     """Yield the snapshot record and then each node of ``restic ls --json``.
 
     ``paths`` limits the listing to those directories (recursively).
+    ``extra`` are further ``ls`` flags (e.g. ``--long``).
     Memory stays O(1) per node; the process is reaped and its exit checked.
     """
     args = ["ls", "--json", "--retry-lock", LOCK_WAIT]
     if paths:
         args += ["--recursive"]
+    args += [flag for flag in extra if flag not in args]
     command = restic_command(repo, [*args, snapshot, *paths])
     proc = subprocess.Popen(
         command,

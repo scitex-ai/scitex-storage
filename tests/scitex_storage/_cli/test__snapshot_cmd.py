@@ -12,6 +12,7 @@ from click.testing import CliRunner
 
 from scitex_storage._cli import main
 from scitex_storage._cli._snapshot_base import (
+    EXIT_SNAPSHOT_COVERAGE,
     EXIT_SNAPSHOT_REFUSED,
 )
 
@@ -199,3 +200,32 @@ def test_status_json_names_latest_snapshot(env):
     result = _run(env, "--json", "status")
     # Assert
     assert json.loads(result.output)["latest"]
+
+
+def test_count_reports_the_files_of_a_path(env):
+    # Arrange
+    _run(env, "init", "--yes")
+    _run(env, "create", env["source"], "--yes")
+    # Act
+    result = _run(env, "--no-lock", "--json", "count", env["source"])
+    # Assert
+    assert json.loads(result.output)["paths"][0]["files"] == 1
+
+
+def test_count_of_an_absent_path_exits_44(env):
+    # Arrange
+    _run(env, "init", "--yes")
+    _run(env, "create", env["source"], "--yes")
+    # Act
+    result = _run(env, "count", str(env["tmp"] / "absent"))
+    # Assert
+    assert result.exit_code == EXIT_SNAPSHOT_COVERAGE, result.output
+
+
+def test_create_json_reports_coverage(env):
+    # Arrange
+    _run(env, "init", "--yes")
+    # Act
+    result = _run(env, "--json", "create", env["source"], "--yes")
+    # Assert
+    assert json.loads(result.output)["coverage"][0]["ok"] is True

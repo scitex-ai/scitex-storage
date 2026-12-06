@@ -4,8 +4,10 @@
 
 Every verb that writes a repository previews by default; ``--yes`` applies and
 ``--dry-run`` always wins. Exit codes (domain verdicts start at 10; this verb
-owns 40-43): 40 refused before any byte moved, 41 restic failed, 42 restore
-test found a problem, 43 snapshot written but incomplete (unreadable files).
+owns 40-44): 40 refused before any byte moved, 41 restic failed, 42 restore
+test found a problem, 43 snapshot written but incomplete (restic exit 3, or
+any unreadable or skipped item reported), 44 snapshot written but short of
+files or bytes against the live sources (coverage check).
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ import json
 
 import click
 
-from .._snapshot import Repo, SnapshotError, SnapshotRefused
+from .._snapshot import CoverageError, Repo, SnapshotError, SnapshotRefused
 from .._snapshot._restic import RESTIC_EXIT_INCOMPLETE
 from ._compat import spec_group_kwargs
 
@@ -22,6 +24,7 @@ EXIT_SNAPSHOT_REFUSED = 40
 EXIT_SNAPSHOT_FAILED = 41
 EXIT_RESTORE_TEST_FAILED = 42
 EXIT_SNAPSHOT_INCOMPLETE = 43
+EXIT_SNAPSHOT_COVERAGE = 44
 
 MIB = 1 << 20
 GIB = 1 << 30
@@ -55,6 +58,8 @@ def fail(exc: SnapshotError, as_json: bool):
     )
     if refused:
         raise SystemExit(EXIT_SNAPSHOT_REFUSED)
+    if isinstance(exc, CoverageError):
+        raise SystemExit(EXIT_SNAPSHOT_COVERAGE)
     if exc.code == RESTIC_EXIT_INCOMPLETE:
         raise SystemExit(EXIT_SNAPSHOT_INCOMPLETE)
     raise SystemExit(EXIT_SNAPSHOT_FAILED)

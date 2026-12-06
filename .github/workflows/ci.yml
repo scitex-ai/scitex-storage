@@ -27,6 +27,9 @@ jobs:
   # release binary (sha256 checked) and runs those tests with skips turned
   # into failures (SCITEX_STORAGE_TESTS_REQUIRE_RESTIC=1), so a green check
   # means the tests ran. GitHub-hosted: no SIF needed for this narrow job.
+  # The scoping tests mount real tmpfs and overlayfs (passwordless sudo on
+  # the hosted runner); SCITEX_STORAGE_TESTS_REQUIRE_MOUNTS=1 makes a missing
+  # mount capability a failure, not a skip.
   snapshot-restic:
     name: snapshot tests with restic
     runs-on: ubuntu-latest
@@ -36,6 +39,7 @@ jobs:
       RESTIC_VERSION: "0.19.1"
       RESTIC_SHA256: f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a25151585c
       SCITEX_STORAGE_TESTS_REQUIRE_RESTIC: "1"
+      SCITEX_STORAGE_TESTS_REQUIRE_MOUNTS: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

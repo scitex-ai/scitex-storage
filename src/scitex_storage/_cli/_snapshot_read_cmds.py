@@ -205,12 +205,17 @@ def status_cmd(c: SnapshotContext, local_json):
         facts = repo_status(c.repo, status_path=c.status_file)
     except SnapshotError as exc:
         fail(exc, as_json)
-    emit(
-        facts,
-        as_json,
+    human = (
         f"{facts['repo']}: latest {facts['latest']} at "
-        f"{facts['latest_time']}, {facts['latest_files']} files",
+        f"{facts['latest_time']}, {facts['latest_files']} files"
     )
+    create = ((facts.get("status") or {}).get("stages") or {}).get("create") or {}
+    if create:
+        verdict = "ok" if create.get("ok") else "FAILED"
+        human += (
+            f"\nlast create ({create.get('at')}): {verdict}: {create.get('detail')}"
+        )
+    emit(facts, as_json, human)
 
 
 @snapshot_group.command(
