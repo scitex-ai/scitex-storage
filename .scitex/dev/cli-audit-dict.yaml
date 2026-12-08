@@ -40,3 +40,4 @@ intransitive_verbs:
          # inbox, supplied by the `document-sorter` group, not implied by the
          # verb. Moby dual-classifies run noun+verb; the verb reading is the
          # intended one here.
+  - alarm  # Evaluate storage thresholds and notify only on alarm transitions.

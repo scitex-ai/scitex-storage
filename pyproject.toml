@@ -61,6 +61,7 @@ dependencies = [
     # that extra is released (scitex-io PR #161).
     "pypdf>=4.0",
     "pyyaml>=6.0",
+    "scitex-logging>=0.3.0",
 ]
 # NOTE: three SYSTEM (non-pip) runtime dependencies, each required by ONE
 # verb: `fd` (fd-find) for `scan`'s directory traversal, `fclones` for

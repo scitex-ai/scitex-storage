@@ -24,6 +24,9 @@ in for a mechanism. This is the mechanism.
 
 from __future__ import annotations
 
+import subprocess
+import sys
+
 from scitex_storage._system_deps import (
     NON_APT_BINARIES,
     NON_APT_REQUIREMENTS,
@@ -104,3 +107,15 @@ def test_provide_emits_only_apt_installable_packages():
 
     # Assert
     assert emitted & KNOWN_NON_APT == set()
+
+
+
+def test_system_deps_module_prints_plain_package_names():
+    # Arrange
+    command = [sys.executable, "-m", "scitex_storage._system_deps"]
+
+    # Act
+    result = subprocess.run(command, capture_output=True, text=True, check=True)
+
+    # Assert
+    assert (result.stdout.splitlines(), result.stderr) == (list(PACKAGE_NAMES), "")
