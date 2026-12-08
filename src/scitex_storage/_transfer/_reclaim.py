@@ -53,6 +53,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -265,11 +266,57 @@ def _move_one(entry: ReclaimEntry) -> None:
             f"Source untouched. Point --archive-root at a filesystem with "
             f"room, or free space on this one."
         )
-    # ok is None (destination unstat-able) proceeds: shutil.move is
+    # ok is None (destination unstat-able) proceeds: the copy is
     # copy-then-delete, so the failure mode is a partial copy rather than
     # data loss, and refusing a move because df was unreadable would block
     # the relief this verb exists to provide.
-    shutil.move(str(src), str(dst))
+    _copy_sparse_then_remove(src, dst)
+
+
+def _copy_sparse_then_remove(src: Path, dst: Path) -> None:
+    """Cross-filesystem move that KEEPS HOLES, then removes the source.
+
+    ``shutil.move`` copies byte by byte, so a sparse file (a 64 GiB capacity
+    fixture holding a few KiB) lands fully allocated. Measured 2026-12-04 on
+    scitex-compute-04: 31 GiB freed on ``/`` became 610 GiB on ``/scratch``
+    and filled it to 100%. GNU ``cp -a --sparse=always`` writes holes where
+    the source has zero runs, preserves modes, times, links and xattrs, and
+    fails loudly. The source is removed only after the copy succeeded and
+    the copy holds the same number of entries and apparent bytes.
+    """
+    cp = shutil.which("cp")
+    if cp is None:
+        raise OSError(
+            "cp not found; refusing a cross-filesystem move that would not keep holes"
+        )
+    result = subprocess.run(
+        [cp, "-a", "--sparse=always", "--", str(src), str(dst)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise OSError(f"copy {src} -> {dst} failed: {result.stderr.strip()[:300]}")
+    if _tree_census(src) != _tree_census(dst):
+        raise OSError(f"copy {src} -> {dst} does not match the source; source kept")
+    if src.is_dir() and not src.is_symlink():
+        shutil.rmtree(src)
+    else:
+        src.unlink()
+
+
+def _tree_census(path: Path) -> tuple[int, int]:
+    """(entries, apparent bytes) of a file or tree, links not followed."""
+    if not path.is_dir() or path.is_symlink():
+        return 1, os.lstat(path).st_size
+    entries = 0
+    size = 0
+    for root, dirs, files in os.walk(path, followlinks=False):
+        entries += len(dirs)  # directory sizes differ by filesystem; count only
+        for name in files:
+            entries += 1
+            size += os.lstat(os.path.join(root, name)).st_size
+    return entries, size
 
 
 def _tree_size(path: Path) -> int | None:
@@ -304,16 +351,55 @@ def apply_reclaim(plan: ReclaimPlan) -> ReclaimManifest:
     partial run, so a partial run is visible as "files in .old with no
     manifest" rather than silently half-recorded.
     """
-    for entry in plan.entries:
-        _move_one(entry)
+    _preflight_run(plan)
     manifest = ReclaimManifest(
         run_id=plan.run_id,
         reclaimed_at=_now(),
         archive_root=plan.archive_root,
-        entries=list(plan.entries),
+        entries=[],
     )
+    # The manifest grows after EVERY move. A run that stops partway (a
+    # refusal, a crash) still leaves an exact original->archived record, so
+    # `reclaim-restore <run_id>` can undo what did move. Before 0.7.2 the
+    # manifest was written only at the end, and a stopped run left archived
+    # trees with no record (2026-12-04, compute-04).
+    for entry in plan.entries:
+        _move_one(entry)
+        manifest.entries.append(entry)
+        _write_manifest(manifest)
     _write_manifest(manifest)
     return manifest
+
+
+def _preflight_run(plan: ReclaimPlan) -> None:
+    """Refuse the WHOLE run before the first byte when the destination
+    cannot hold every cross-filesystem entry at its APPARENT size.
+
+    Per-entry checks alone let a run fill a disk one admissible entry at a
+    time. Apparent size is the worst case: holes are kept by the copy, but a
+    tree that is not actually sparse needs every byte.
+    """
+    needed: dict[str, int] = {}
+    for entry in plan.entries:
+        src, dst = Path(entry.original), Path(entry.archived)
+        probe = dst.parent
+        while not probe.exists() and probe.parent != probe:
+            probe = probe.parent
+        if _same_filesystem(src, probe):
+            continue
+        size = _tree_size(src)
+        if size is None:
+            continue
+        key = str(probe)
+        needed[key] = needed.get(key, 0) + size
+    for probe, total in needed.items():
+        verdict = check_space(total, free_bytes(probe))
+        if verdict.ok is False:
+            raise InsufficientSpaceError(
+                f"refusing the whole reclaim run -- the destination under {probe} "
+                f"cannot hold every entry at its apparent size: {verdict.detail}\n"
+                "Nothing was moved."
+            )
 
 
 def _now() -> float:

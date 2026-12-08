@@ -18,14 +18,18 @@ because an alarm that fires on every transient unreachable host trains its
 reader to ignore the channel, which is the same defect arriving later.
 """
 
+import pytest
+
 from scitex_storage._alarm import (
     CRITICAL,
     CRITICAL_FREE_BYTES,
+    LARGE_VOLUME_BYTES,
     OK,
     UNKNOWN,
     WARN,
     WARN_FREE_BYTES,
     FleetAlarm,
+    Thresholds,
     evaluate_row,
     evaluate_snapshot,
     format_alarm,
@@ -147,7 +151,7 @@ def test_row_with_nothing_measured_is_unknown_not_ok():
 
 
 def test_empty_snapshot_is_unknown_not_ok():
-    """"Measured nothing" and "measured everything, all healthy" differ."""
+    """ "Measured nothing" and "measured everything, all healthy" differ."""
     # Arrange
     snapshot = FleetSnapshot(rows=[])
     # Act
@@ -250,6 +254,7 @@ def test_critical_sorts_above_warn_in_the_message():
     # Assert
     assert text.index("[critical]") < text.index("[warn]")
 
+
 # EOF
 
 
@@ -287,9 +292,7 @@ def test_quiet_message_summarises_when_several_hosts_were_checked():
     # Arrange -- listing every host would blow the "read under pressure"
     # budget, so multi-host collapses to a count. The count still separates
     # a one-host run from a fleet sweep, which is the whole point.
-    snapshot = FleetSnapshot(
-        rows=[_row(host="compute-04"), _row(host="scitex-nas-01")]
-    )
+    snapshot = FleetSnapshot(rows=[_row(host="compute-04"), _row(host="scitex-nas-01")])
     # Act
     text = format_alarm(evaluate_snapshot(snapshot))
     # Assert
@@ -303,3 +306,165 @@ def test_quiet_message_still_reports_the_unmeasured_count():
     text = format_alarm(evaluate_snapshot(snapshot))
     # Assert
     assert "0 unmeasured" in text
+
+
+# --------------------------------------------------------------------------
+# Unit tests for configurable floors and the large-volume rule (#181).
+# --------------------------------------------------------------------------
+
+GIB = 1024**3
+TIB = 1024**4
+
+
+def _sized_row(**kw) -> HostStorage:
+    base = dict(
+        host="h",
+        role="tier1",
+        mount="/m",
+        size_bytes=500 * GIB,
+        avail_bytes=400 * GIB,
+        used_pct=20.0,
+        inode_used_pct=1.0,
+    )
+    base.update(kw)
+    return HostStorage(**base)
+
+
+NAS = Thresholds.from_gib(warn_free_gib=100, critical_free_gib=30)
+
+
+def test_custom_warn_floor_fires_where_the_default_would_not():
+    # Arrange
+    row = _sized_row(size_bytes=12 * TIB, avail_bytes=90 * GIB, used_pct=99.0)
+    # Act
+    level = evaluate_row(row, NAS).level
+    # Assert
+    assert level == WARN
+
+
+def test_custom_critical_floor_fires():
+    # Arrange
+    row = _sized_row(size_bytes=12 * TIB, avail_bytes=29 * GIB, used_pct=99.8)
+    # Act
+    level = evaluate_row(row, NAS).level
+    # Assert
+    assert level == CRITICAL
+
+
+def test_large_volume_above_the_floor_is_ok_despite_high_percent():
+    """The /volume1 case: 98% used but 305 GiB free is not an alarm."""
+    # Arrange
+    row = _sized_row(size_bytes=12 * TIB, avail_bytes=305 * GIB, used_pct=98.0)
+    # Act
+    level = evaluate_row(row, NAS).level
+    # Assert
+    assert level == OK
+
+
+def test_small_volume_keeps_the_percent_rule():
+    # Arrange
+    row = _sized_row(size_bytes=200 * GIB, avail_bytes=25 * GIB, used_pct=88.0)
+    # Act
+    level = evaluate_row(row).level
+    # Assert
+    assert level == WARN
+
+
+def test_large_volume_without_free_bytes_still_uses_percent():
+    """A missing number must not turn into silence."""
+    # Arrange
+    row = _sized_row(size_bytes=12 * TIB, avail_bytes=None, used_pct=97.0)
+    # Act
+    level = evaluate_row(row).level
+    # Assert
+    assert level == WARN
+
+
+def test_large_volume_inode_percent_still_warns():
+    """Inodes have no byte floor; the large-volume rule must not hide them."""
+    # Arrange
+    row = _sized_row(size_bytes=12 * TIB, avail_bytes=305 * GIB, inode_used_pct=95.0)
+    # Act
+    level = evaluate_row(row, NAS).level
+    # Assert
+    assert level == WARN
+
+
+def test_cutoff_is_inclusive_at_one_tib():
+    # Arrange
+    row = _sized_row(
+        size_bytes=LARGE_VOLUME_BYTES, avail_bytes=200 * GIB, used_pct=90.0
+    )
+    # Act
+    level = evaluate_row(row).level
+    # Assert
+    assert level == OK
+
+
+def test_inverted_floors_are_refused():
+    """critical > warn would make CRITICAL unreachable -- a gate that cannot fire."""
+    # Arrange
+    kwargs = dict(warn_free_gib=10, critical_free_gib=50)
+
+    # Act
+    def build():
+        return Thresholds.from_gib(**kwargs)
+
+    # Assert
+    with pytest.raises(ValueError):
+        build()
+
+
+def test_from_gib_none_keeps_the_default_floor():
+    # Arrange
+    default = Thresholds()
+    # Act
+    built = Thresholds.from_gib(None, None)
+    # Assert
+    assert built == default
+
+
+def test_snapshot_threshold_reaches_every_row():
+    # Arrange
+    snap = FleetSnapshot(
+        rows=[
+            _sized_row(mount="/a"),
+            _sized_row(mount="/b", size_bytes=12 * TIB, avail_bytes=50 * GIB),
+        ],
+        generated_at="T",
+    )
+    # Act
+    level = evaluate_snapshot(snap, NAS).level
+    # Assert
+    assert level == WARN
+
+
+def test_from_gib_sets_flag_percent():
+    # Arrange
+    percent = 95.0
+    # Act
+    thresholds = Thresholds.from_gib(flag_percent=percent)
+    # Assert
+    assert thresholds.flag_percent == percent
+
+
+def test_from_gib_keeps_default_flag_percent_when_none():
+    # Arrange
+    percent = None
+    # Act
+    thresholds = Thresholds.from_gib(flag_percent=percent)
+    # Assert
+    assert thresholds.flag_percent == FLAG_PERCENT
+
+
+def test_from_gib_rejects_flag_percent_above_100():
+    # Arrange
+    percent = 101.0
+    # Act
+    try:
+        Thresholds.from_gib(flag_percent=percent)
+        error = None
+    except ValueError as exc:
+        error = exc
+    # Assert
+    assert isinstance(error, ValueError)

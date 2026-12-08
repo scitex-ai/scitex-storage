@@ -22,6 +22,49 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The snapshot engine drives a real restic; its tests skip where restic is
+  # absent, and the org runners do not ship it. This job installs a PINNED
+  # release binary (sha256 checked) and runs those tests with skips turned
+  # into failures (SCITEX_STORAGE_TESTS_REQUIRE_RESTIC=1), so a green check
+  # means the tests ran. GitHub-hosted: no SIF needed for this narrow job.
+  # The scoping tests mount real tmpfs and overlayfs (passwordless sudo on
+  # the hosted runner); SCITEX_STORAGE_TESTS_REQUIRE_MOUNTS=1 makes a missing
+  # mount capability a failure, not a skip.
+  snapshot-restic:
+    name: snapshot tests with restic
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      RESTIC_VERSION: "0.19.1"
+      RESTIC_SHA256: f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a25151585c
+      SCITEX_STORAGE_TESTS_REQUIRE_RESTIC: "1"
+      SCITEX_STORAGE_TESTS_REQUIRE_MOUNTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install restic (pinned, checksum verified)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/restic.bz2" \
+            "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_amd64.bz2"
+          echo "${RESTIC_SHA256}  $RUNNER_TEMP/restic.bz2" | sha256sum -c -
+          bunzip2 -c "$RUNNER_TEMP/restic.bz2" > "$RUNNER_TEMP/restic"
+          install -m 0755 "$RUNNER_TEMP/restic" /usr/local/bin/restic
+          restic version
+      - name: Install package
+        run: python -m pip install -e ".[dev]"
+      - name: Run snapshot tests (no skips allowed)
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@example.org
+          python -m pytest -p no:cacheprovider -q -rs \
+            tests/scitex_storage/_snapshot \
+            tests/scitex_storage/_alarm/test__snapshot_status.py \
+            tests/scitex_storage/_cli/test__snapshot_cmd.py
+
   pytest-matrix:
     # Required-status-check context: "pytest-matrix / pytest-matrix-on-ubuntu-py<X.YY>"
     uses: scitex-ai/.github/.github/workflows/pytest-matrix.yml@main
@@ -39,51 +82,18 @@ jobs:
 
   rtd-sphinx-build:
     # Required-status-check context: "rtd-sphinx-build / docs-sphinx"
-    uses: scitex-ai/.github/.github/workflows/rtd-sphinx-build.yml@main
+    # Pinned to the qualified org revision (2026-10-18): rtd-sphinx-build@main
+    # grew publish jobs requesting contents:write/pull-requests:write, which
+    # fails startup against this caller's read-only scope. Re-pin when the org
+    # ships a caller-permissions contract for the new jobs.
+    uses: scitex-ai/.github/.github/workflows/rtd-sphinx-build.yml@8c646081e9f1352077d3d8674052cce7ec75a1b7
     secrets: inherit
 
-  # Self-contained (not a shared-org `uses:` call, unlike the four jobs
-  # above) -- `scan` shells out to `fd` and `find-duplicates` to `fclones`
-  # (see src/scitex_storage/_scan.py / _duplicates.py), and `pytest-matrix`
-  # above doesn't install either binary, so the tests that exercise them
-  # for real stay skipped there. This job installs both (fast: apt for
-  # `fd-find`, the upstream release .deb for `fclones` -- no `cargo build`
-  # in CI) and reruns the suite so the real integration paths get CI
-  # coverage too.
+  # Keep the real integration suite on the admitted org runner workflow.
+  # The pinned callee preserves fd/fclones installation and full pytest,
+  # with membership/fork admission before native checkout.
+  # Qualified 2026-11-08 maintenance: bounded APT waits, job-owned downloads,
+  # isolated dev profile and required matching Chromium headless shell.
+  # The original repository-specific admission gate remains intact.
   fd-fclones-integration:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install fd + fclones
-        run: |
-          set -euo pipefail
-          sudo apt-get update -y
-          sudo apt-get install -y fd-find
-          FCLONES_VERSION=0.35.0
-          FCLONES_URL="https://github.com/pkolaczk/fclones/releases/download/v${FCLONES_VERSION}/fclones_${FCLONES_VERSION}-1_amd64.deb"
-          # Retry: this is the ONLY job that exercises fd and fclones for real
-          # (the matrix skips those tests -- see tests/conftest.py), so a
-          # transient network blip here does not merely red a check, it means
-          # that coverage SILENTLY DID NOT RUN. Seen 2026-08-15: a bare
-          # `curl -fsSL` died with "curl: (35) Recv failure: Connection reset
-          # by peer" and the job never reached pytest at all.
-          if ! curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors \
-                 -o /tmp/fclones.deb "$FCLONES_URL"; then
-            # Name the artifact and the URL. The bare exit code 35 that this
-            # replaces looks identical to a test failure in the checks list,
-            # which cost an investigation before anyone read the log.
-            echo "::error::Could not download the fclones .deb after 3 retries."
-            echo "::error::URL: ${FCLONES_URL}"
-            echo "::error::This is a NETWORK failure in the install step, NOT a test failure."
-            exit 1
-          fi
-          sudo apt-get install -y /tmp/fclones.deb
-          fdfind --version
-          fclones --version
-      - name: Install scitex-storage[dev]
-        run: pip install -e '.[dev]'
-      - name: Run tests with fd/fclones on PATH
-        run: pytest "$GITHUB_WORKSPACE/tests/" -q
+    uses: scitex-ai/.github/.github/workflows/fd-fclones-integration.yml@8e57b1ddc49e22d5f8ad2344aba7764fff70b9fd
