@@ -29,6 +29,8 @@ scitex-storage's CLI/package imports several cross-package modules under
   ecosystem now, so the document pipeline dogfoods it rather than driving a
   PDF library directly. Imported lazily inside ``extract_text`` (not at
   package-import time), but unguarded: there is no fallback reader.
+* ``scitex_logging`` — the plain console preserves output streams from the GUI
+  server and package-name emitter.
 * ``scitex_app._django`` / ``scitex_app._standalone``
   (``_django/_app_adapter.py``) — the (currently private) Django
   AppConfig base class + standalone-server launcher every scitex-hub
@@ -93,6 +95,7 @@ CROSS_PACKAGE_IMPORTS = [
     "scitex_dev.system_deps",
     "scitex_ssh",
     "scitex_io",
+    "scitex_logging",
     "scitex_app",
     "scitex_app._django",
     "scitex_app._standalone",
