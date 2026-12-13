@@ -54,8 +54,9 @@ def docker_group() -> None:
             "With --yes it plans again, removes only objects present in both "
             "plans, writes an fsynced audit record under "
             "~/.scitex/scitex-storage/runtime/docker-reclaim-logs/ before the "
-            "first removal, and records free space of the Docker root before "
-            "and after. Nothing can be restored. Defaults to a dry-run."
+            "first removal, and records free space before and after on the "
+            "Docker root and, with the containerd image store, the containerd "
+            "root. Nothing can be restored. Defaults to a dry-run."
         ),
         examples=(
             ("{prog} docker reclaim --reason 'CI leftovers'", "plan only"),
@@ -138,6 +139,7 @@ def _format(p: dict) -> str:
     lines = [
         "scitex-storage docker reclaim",
         f"  docker root:  {p['docker_root']}",
+        f"  measured on:  {', '.join(p['storage_roots']) or '-'}",
         f"  reason:       {p['reason']}",
         f"  older than:   {p['older_than_hours']:g} h",
     ]

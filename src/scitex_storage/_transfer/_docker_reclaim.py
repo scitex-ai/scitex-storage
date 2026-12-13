@@ -28,8 +28,10 @@ What qualifies (all conditions per kind; an unparseable age is never old):
 
 ``apply_docker_reclaim`` plans again, removes only images and volumes present
 in BOTH the approved plan and the fresh one, writes and fsyncs an audit record
-BEFORE the first removal, and records free space of the Docker root before and
-after. Nothing can be restored.
+BEFORE the first removal, and records free space before and after on
+every filesystem that holds Docker data: the Docker root, and the containerd
+root when the daemon uses the containerd image store (images and build cache
+then live there). Nothing can be restored.
 """
 
 from __future__ import annotations
@@ -53,6 +55,12 @@ SCHEMA = "scitex-storage.docker-reclaim-log/v1"
 ANONYMOUS_LABEL = "com.docker.volume.anonymous"
 KINDS = ("build-cache", "images", "volumes")
 MIN_OLDER_THAN_HOURS = 1.0
+#: Where containerd keeps image content and snapshots when Docker runs with
+#: the containerd image store. Images and build cache then live HERE, not
+#: under the Docker root -- often on another filesystem -- so free space is
+#: measured on both.
+CONTAINERD_ROOT = "/var/lib/containerd"
+CONTAINERD_SNAPSHOTTER = "io.containerd.snapshotter.v1"
 
 #: ``runner(args) -> stdout``; raises ``DockerUnavailableError`` on failure.
 Runner = Callable[[list[str]], str]
@@ -81,6 +89,7 @@ class DockerReclaimPlan:
     older_than_hours: float
     kinds: tuple[str, ...] = KINDS
     docker_root: str | None = None
+    storage_roots: list[str] = field(default_factory=list)
     candidates: list[DockerCandidate] = field(default_factory=list)
     kept_named_volumes: list[str] = field(default_factory=list)
     kept_in_use_images: list[str] = field(default_factory=list)
@@ -294,6 +303,8 @@ def plan_docker_reclaim(
         plan.docker_root = (
             runner(["info", "--format", "{{.DockerRootDir}}"]).strip() or None
         )
+        driver_status = runner(["info", "--format", "{{json .DriverStatus}}"])
+        plan.storage_roots = storage_roots(plan.docker_root, driver_status)
         usage = json.loads(runner(["system", "df", "-v", "--format", "{{json .}}"]))
         if "build-cache" in kinds:
             chosen, recent = select_build_cache(
@@ -328,14 +339,40 @@ def plan_docker_reclaim(
     return plan
 
 
-def _free_bytes(path: str | None) -> int | None:
-    if not path:
-        return None
-    try:
-        stats = os.statvfs(path)
-    except OSError:
-        return None
-    return stats.f_bavail * stats.f_frsize
+def storage_roots(docker_root: str | None, driver_status: str) -> list[str]:
+    """Directories whose filesystems hold Docker's reclaimable bytes.
+
+    The Docker root always; the containerd root too when the daemon uses the
+    containerd image store (``DriverStatus`` names the containerd snapshotter).
+    """
+    roots = [docker_root] if docker_root else []
+    if CONTAINERD_SNAPSHOTTER in (driver_status or "") and os.path.isdir(
+        CONTAINERD_ROOT
+    ):
+        roots.append(CONTAINERD_ROOT)
+    return roots
+
+
+def free_bytes_by_root(roots: Iterable[str]) -> dict[str, int]:
+    """Free bytes per root, one entry per distinct filesystem."""
+    seen: set[int] = set()
+    out: dict[str, int] = {}
+    for root in roots:
+        try:
+            device = os.stat(root).st_dev
+            stats = os.statvfs(root)
+        except OSError:
+            continue
+        if device in seen:
+            continue
+        seen.add(device)
+        out[root] = stats.f_bavail * stats.f_frsize
+    return out
+
+
+def _freed(before: dict[str, int], after: dict[str, int]) -> int | None:
+    common = set(before) & set(after)
+    return sum(after[r] - before[r] for r in common) if common else None
 
 
 def _hours_filter(hours: float) -> str:
@@ -396,8 +433,9 @@ def apply_docker_reclaim(
             "; ".join(fresh.refusals) + " -- nothing was removed."
         )
 
-    before = _free_bytes(fresh.docker_root)
-    audit.update(status="removing", free_bytes_before=before)
+    roots = fresh.storage_roots
+    before = free_bytes_by_root(roots)
+    audit.update(status="removing", storage_roots=roots, free_bytes_before=before)
     try:
         atomic_json(log_path, audit)
     except OSError as exc:
@@ -413,12 +451,9 @@ def apply_docker_reclaim(
     build_cache_output = None
 
     def _step(kind: str, action: Callable[[], None]) -> None:
-        start = _free_bytes(fresh.docker_root)
+        start = free_bytes_by_root(roots)
         action()
-        end = _free_bytes(fresh.docker_root)
-        freed_by_kind[kind] = (
-            end - start if start is not None and end is not None else None
-        )
+        freed_by_kind[kind] = _freed(start, free_bytes_by_root(roots))
 
     def _remove(kind: str, noun: str) -> None:
         for c in (t for t in targets if t.kind == kind):
@@ -453,16 +488,14 @@ def apply_docker_reclaim(
     if prune_cache:
         _step("build-cache", _prune_cache)
 
-    after = _free_bytes(fresh.docker_root)
+    after = free_bytes_by_root(roots)
     audit.update(
         status="removed" if not failed else "partial",
         removed=removed,
         failed=failed,
         build_cache_output=build_cache_output,
         free_bytes_after=after,
-        bytes_freed=(after - before)
-        if after is not None and before is not None
-        else None,
+        bytes_freed=_freed(before, after),
         bytes_freed_by_kind=freed_by_kind,
         seconds=round(time.monotonic() - started, 1),
         finished_at=datetime.now(timezone.utc).isoformat(),

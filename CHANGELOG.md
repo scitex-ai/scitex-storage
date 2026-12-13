@@ -23,8 +23,11 @@ versions follow [Semantic Versioning](https://semver.org/).
     `docker volume rm`. Named volumes are listed, never removed.
   - Dry-run by default; `--yes` re-plans, removes only objects present in
     both plans, writes an fsynced audit record to `runtime/docker-reclaim-logs/`
-    before the first removal, and records free space of the Docker root before
-    and after, per kind. Exit 18 = refused, 19 = partial. `--kind` restricts
+    before the first removal, and records free space before and after, per
+    kind, on every filesystem holding Docker data: the Docker root and, when
+    the daemon uses the containerd image store, `/var/lib/containerd` (where
+    images and build cache then live; on the measured host that is the root
+    filesystem while the Docker root is on `/scratch`). Exit 18 = refused, 19 = partial. `--kind` restricts
     the run. Supersedes the unmerged `docker-volumes prune` proposal (#194).
 
 ## [0.9.0] - 2026-12-06

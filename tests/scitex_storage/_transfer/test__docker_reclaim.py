@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from scitex_storage._transfer import _docker_reclaim
 from scitex_storage._transfer._docker_reclaim import (
     ANONYMOUS_LABEL,
     DockerReclaimRefusedError,
@@ -29,6 +30,7 @@ from scitex_storage._transfer._docker_reclaim import (
     select_build_cache,
     select_images,
     select_volumes,
+    storage_roots,
 )
 
 NOW = datetime(2026, 12, 13, tzinfo=timezone.utc)
@@ -106,6 +108,28 @@ def test_parse_docker_time_returns_none_for_garbage():
     got = parse_docker_time(value)
     # Assert
     assert got is None
+
+
+def test_storage_roots_adds_containerd_root_for_containerd_image_store(
+    tmp_path, monkeypatch
+):
+    # Arrange
+    monkeypatch.setattr(_docker_reclaim, "CONTAINERD_ROOT", str(tmp_path))
+    status = '[["driver-type","io.containerd.snapshotter.v1"]]'
+    # Act
+    roots = storage_roots("/scratch/docker", status)
+    # Assert
+    assert roots == ["/scratch/docker", str(tmp_path)]
+
+
+def test_storage_roots_is_docker_root_only_for_classic_driver(tmp_path, monkeypatch):
+    # Arrange
+    monkeypatch.setattr(_docker_reclaim, "CONTAINERD_ROOT", str(tmp_path))
+    status = '[["Backing Filesystem","extfs"]]'
+    # Act
+    roots = storage_roots("/var/lib/docker", status)
+    # Assert
+    assert roots == ["/var/lib/docker"]
 
 
 # --- selection (pure) -------------------------------------------------------
