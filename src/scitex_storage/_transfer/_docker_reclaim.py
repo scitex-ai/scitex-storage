@@ -38,8 +38,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
-import subprocess
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -49,38 +47,37 @@ from socket import gethostname
 from typing import Callable, Iterable
 
 from ._archive_transport import _manifest_dir
+from ._docker_access import (
+    CONTAINERD_ROOT,
+    CONTAINERD_SNAPSHOTTER,
+    DockerUnavailableError,
+    Runner,
+    _freed,
+    _in_use_images,
+    _inspect,
+    _system_df,
+    free_bytes_by_root,
+    run_docker,
+    storage_roots,
+)
+from ._docker_select import (
+    ANONYMOUS_LABEL,
+    DockerCandidate,
+    parse_docker_size,
+    parse_docker_time,
+    select_build_cache,
+    select_images,
+    select_volumes,
+)
 from ._durable import atomic_json
 
 SCHEMA = "scitex-storage.docker-reclaim-log/v1"
-ANONYMOUS_LABEL = "com.docker.volume.anonymous"
 KINDS = ("build-cache", "images", "volumes")
 MIN_OLDER_THAN_HOURS = 1.0
-#: Where containerd keeps image content and snapshots when Docker runs with
-#: the containerd image store. Images and build cache then live HERE, not
-#: under the Docker root -- often on another filesystem -- so free space is
-#: measured on both.
-CONTAINERD_ROOT = "/var/lib/containerd"
-CONTAINERD_SNAPSHOTTER = "io.containerd.snapshotter.v1"
-
-#: ``runner(args) -> stdout``; raises ``DockerUnavailableError`` on failure.
-Runner = Callable[[list[str]], str]
-
-
-class DockerUnavailableError(RuntimeError):
-    """The docker CLI could not be run or answered with an error."""
 
 
 class DockerReclaimRefusedError(RuntimeError):
     """A guard failed; nothing was removed."""
-
-
-@dataclass
-class DockerCandidate:
-    kind: str
-    id: str
-    when: str
-    size_bytes: int | None = None
-    detail: str = ""
 
 
 @dataclass
@@ -118,163 +115,9 @@ class DockerReclaimPlan:
         }
 
 
-# --- parsing (pure) ---------------------------------------------------------
-
-_SIZE_RE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*([kKMGTP]?)B\s*\*?\s*$")
-_SIZE_MULT = {"": 1, "k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9, "T": 1e12, "P": 1e15}
-_TIME_RE = re.compile(
-    r"^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.\d+)?\s*(Z|[+-]\d{2}:?\d{2})?"
-)
-
-
-def parse_docker_size(value: str | None) -> int | None:
-    """Docker's human size (decimal units, e.g. ``2.42GB``, ``4.096kB``) -> bytes."""
-    if not value:
-        return None
-    match = _SIZE_RE.match(value)
-    if not match:
-        return None
-    return int(float(match.group(1)) * _SIZE_MULT[match.group(2)])
-
-
-def parse_docker_time(value: str | None) -> datetime | None:
-    """RFC 3339 or ``docker system df`` style time -> aware datetime, else None."""
-    if not value:
-        return None
-    match = _TIME_RE.match(value.strip())
-    if not match:
-        return None
-    date, clock, zone = match.groups()
-    if zone in (None, "Z"):
-        zone = "+00:00"
-    elif ":" not in zone:
-        zone = zone[:3] + ":" + zone[3:]
-    try:
-        return datetime.fromisoformat(f"{date}T{clock}{zone}")
-    except ValueError:
-        return None
-
-
-def select_build_cache(
-    records: Iterable[dict], *, cutoff: datetime
-) -> tuple[list[DockerCandidate], int]:
-    """Build-cache records from ``docker system df -v`` that are idle and old."""
-    chosen: list[DockerCandidate] = []
-    recent = 0
-    for rec in records:
-        if str(rec.get("InUse", "")).lower() == "true":
-            recent += 1
-            continue
-        when = rec.get("LastUsedAt") or rec.get("CreatedAt") or ""
-        stamp = parse_docker_time(when)
-        if stamp is None or stamp > cutoff:
-            recent += 1
-            continue
-        # A shared record's bytes also belong to an image layer, so pruning
-        # it frees nothing; count it, but not toward the estimate.
-        shared = str(rec.get("Shared", "")).lower() == "true"
-        chosen.append(
-            DockerCandidate(
-                kind="build-cache",
-                id=rec.get("ID", ""),
-                when=when,
-                size_bytes=0 if shared else parse_docker_size(rec.get("Size")),
-                detail=("[shared] " if shared else "")
-                + (rec.get("Description") or "")[:120],
-            )
-        )
-    return chosen, recent
-
-
-def select_images(
-    records: Iterable[dict], *, in_use: set[str], cutoff: datetime
-) -> tuple[list[DockerCandidate], list[str], int]:
-    """Dangling images (``docker image inspect``) no container uses, old enough."""
-    chosen: list[DockerCandidate] = []
-    kept_in_use: list[str] = []
-    recent = 0
-    for rec in records:
-        image_id = rec.get("Id", "")
-        if image_id in in_use:
-            kept_in_use.append(image_id)
-            continue
-        stamp = parse_docker_time(rec.get("Created"))
-        if stamp is None or stamp > cutoff:
-            recent += 1
-            continue
-        size = rec.get("Size")
-        chosen.append(
-            DockerCandidate(
-                kind="images",
-                id=image_id,
-                when=rec.get("Created", ""),
-                size_bytes=int(size) if isinstance(size, (int, float)) else None,
-            )
-        )
-    return chosen, sorted(kept_in_use), recent
-
-
-def select_volumes(
-    records: Iterable[dict], *, sizes: dict[str, int | None], cutoff: datetime
-) -> tuple[list[DockerCandidate], list[str], int]:
-    """Dangling volumes (``docker volume inspect``), anonymous and old enough."""
-    chosen: list[DockerCandidate] = []
-    named: list[str] = []
-    recent = 0
-    for rec in records:
-        if ANONYMOUS_LABEL not in (rec.get("Labels") or {}):
-            named.append(rec["Name"])
-            continue
-        stamp = parse_docker_time(rec.get("CreatedAt"))
-        if stamp is None or stamp > cutoff:
-            recent += 1
-            continue
-        chosen.append(
-            DockerCandidate(
-                kind="volumes",
-                id=rec["Name"],
-                when=rec.get("CreatedAt", ""),
-                size_bytes=sizes.get(rec["Name"]),
-            )
-        )
-    return chosen, sorted(named), recent
-
-
-# --- docker access ----------------------------------------------------------
-
-
 def docker_reclaim_log_dir() -> Path:
     """Where docker-reclaim audit records live (beside purge-logs)."""
     return _manifest_dir().parent / "docker-reclaim-logs"
-
-
-def run_docker(args: list[str]) -> str:
-    """Run the docker CLI and return stdout; any failure is unavailability."""
-    try:
-        done = subprocess.run(
-            ["docker", *args], capture_output=True, text=True, timeout=1_800
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise DockerUnavailableError(f"docker {args[0]}: {exc}") from exc
-    if done.returncode != 0:
-        raise DockerUnavailableError(
-            f"docker {' '.join(args[:3])}: exit {done.returncode}: "
-            f"{done.stderr.strip()}"
-        )
-    return done.stdout
-
-
-def _inspect(runner: Runner, noun: str, ids: list[str], chunk: int = 200) -> list:
-    out: list = []
-    for start in range(0, len(ids), chunk):
-        out.extend(json.loads(runner([noun, "inspect", *ids[start : start + chunk]])))
-    return out
-
-
-def _in_use_images(runner: Runner) -> set[str]:
-    """Image ids referenced by any container, in any state."""
-    ids = runner(["ps", "-a", "-q", "--no-trunc"]).split()
-    return {c.get("Image", "") for c in _inspect(runner, "container", ids)} - {""}
 
 
 def plan_docker_reclaim(
@@ -305,7 +148,7 @@ def plan_docker_reclaim(
         )
         driver_status = runner(["info", "--format", "{{json .DriverStatus}}"])
         plan.storage_roots = storage_roots(plan.docker_root, driver_status)
-        usage = json.loads(runner(["system", "df", "-v", "--format", "{{json .}}"]))
+        usage = json.loads(_system_df(runner))
         if "build-cache" in kinds:
             chosen, recent = select_build_cache(
                 usage.get("BuildCache") or [], cutoff=cutoff
@@ -337,42 +180,6 @@ def plan_docker_reclaim(
     except (DockerUnavailableError, json.JSONDecodeError, KeyError) as exc:
         plan.refusals.append(f"could not query docker: {exc}")
     return plan
-
-
-def storage_roots(docker_root: str | None, driver_status: str) -> list[str]:
-    """Directories whose filesystems hold Docker's reclaimable bytes.
-
-    The Docker root always; the containerd root too when the daemon uses the
-    containerd image store (``DriverStatus`` names the containerd snapshotter).
-    """
-    roots = [docker_root] if docker_root else []
-    if CONTAINERD_SNAPSHOTTER in (driver_status or "") and os.path.isdir(
-        CONTAINERD_ROOT
-    ):
-        roots.append(CONTAINERD_ROOT)
-    return roots
-
-
-def free_bytes_by_root(roots: Iterable[str]) -> dict[str, int]:
-    """Free bytes per root, one entry per distinct filesystem."""
-    seen: set[int] = set()
-    out: dict[str, int] = {}
-    for root in roots:
-        try:
-            device = os.stat(root).st_dev
-            stats = os.statvfs(root)
-        except OSError:
-            continue
-        if device in seen:
-            continue
-        seen.add(device)
-        out[root] = stats.f_bavail * stats.f_frsize
-    return out
-
-
-def _freed(before: dict[str, int], after: dict[str, int]) -> int | None:
-    common = set(before) & set(after)
-    return sum(after[r] - before[r] for r in common) if common else None
 
 
 def _hours_filter(hours: float) -> str:
@@ -513,3 +320,25 @@ def _try_write(path: Path, value: dict) -> None:
 
 
 # EOF
+
+__all__ = [
+    "ANONYMOUS_LABEL",
+    "CONTAINERD_ROOT",
+    "CONTAINERD_SNAPSHOTTER",
+    "KINDS",
+    "DockerCandidate",
+    "DockerReclaimPlan",
+    "DockerReclaimRefusedError",
+    "DockerUnavailableError",
+    "Runner",
+    "apply_docker_reclaim",
+    "free_bytes_by_root",
+    "parse_docker_size",
+    "parse_docker_time",
+    "plan_docker_reclaim",
+    "run_docker",
+    "select_build_cache",
+    "select_images",
+    "select_volumes",
+    "storage_roots",
+]

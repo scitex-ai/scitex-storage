@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from scitex_storage._transfer import _docker_reclaim
+from scitex_storage._transfer import _docker_access
 from scitex_storage._transfer._docker_reclaim import (
     ANONYMOUS_LABEL,
     DockerReclaimRefusedError,
@@ -114,7 +114,7 @@ def test_storage_roots_adds_containerd_root_for_containerd_image_store(
     tmp_path, monkeypatch
 ):
     # Arrange
-    monkeypatch.setattr(_docker_reclaim, "CONTAINERD_ROOT", str(tmp_path))
+    monkeypatch.setattr(_docker_access, "CONTAINERD_ROOT", str(tmp_path))
     status = '[["driver-type","io.containerd.snapshotter.v1"]]'
     # Act
     roots = storage_roots("/scratch/docker", status)
@@ -124,7 +124,7 @@ def test_storage_roots_adds_containerd_root_for_containerd_image_store(
 
 def test_storage_roots_is_docker_root_only_for_classic_driver(tmp_path, monkeypatch):
     # Arrange
-    monkeypatch.setattr(_docker_reclaim, "CONTAINERD_ROOT", str(tmp_path))
+    monkeypatch.setattr(_docker_access, "CONTAINERD_ROOT", str(tmp_path))
     status = '[["Backing Filesystem","extfs"]]'
     # Act
     roots = storage_roots("/var/lib/docker", status)
@@ -387,3 +387,18 @@ def test_apply_docker_reclaim_removes_only_the_approved_real_volume(own_volume, 
         [own_volume],
         False,
     )
+
+
+def test_system_df_waits_out_a_concurrent_disk_usage_run():
+    # Arrange
+    answers = [DockerUnavailableError("a disk usage operation is already running")]
+
+    def runner(args):
+        if answers:
+            raise answers.pop()
+        return "{}"
+
+    # Act
+    out = _docker_access._system_df(runner, wait=0)
+    # Assert
+    assert out == "{}"
