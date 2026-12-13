@@ -151,6 +151,10 @@ investigation, even when the manual opt-in is supplied.
     removal, an fsynced `intent` record precedes the rescue and the removal, and
     branches are never deleted. Details: [12_worktree-reclaim.md](12_worktree-reclaim.md).
 
+13. Docker state (`docker reclaim --yes`) goes through the docker CLI only:
+    no `--force`, images used by any container and named volumes are kept,
+    unknown age is never old, and an fsynced audit precedes the first removal.
+
 Applied archive, backup, and restore attempts record a private JSON log in
 `~/.scitex/scitex-storage/runtime/transfer-logs/`. Each retry has its own
 record with time, endpoints, stage, and outcome. Checksummed copy and
