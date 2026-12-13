@@ -110,24 +110,20 @@ def test_parse_docker_time_returns_none_for_garbage():
     assert got is None
 
 
-def test_storage_roots_adds_containerd_root_for_containerd_image_store(
-    tmp_path, monkeypatch
-):
+def test_storage_roots_adds_containerd_root_for_containerd_image_store(tmp_path):
     # Arrange
-    monkeypatch.setattr(_docker_access, "CONTAINERD_ROOT", str(tmp_path))
     status = '[["driver-type","io.containerd.snapshotter.v1"]]'
     # Act
-    roots = storage_roots("/scratch/docker", status)
+    roots = storage_roots("/scratch/docker", status, str(tmp_path))
     # Assert
     assert roots == ["/scratch/docker", str(tmp_path)]
 
 
-def test_storage_roots_is_docker_root_only_for_classic_driver(tmp_path, monkeypatch):
+def test_storage_roots_is_docker_root_only_for_classic_driver(tmp_path):
     # Arrange
-    monkeypatch.setattr(_docker_access, "CONTAINERD_ROOT", str(tmp_path))
     status = '[["Backing Filesystem","extfs"]]'
     # Act
-    roots = storage_roots("/var/lib/docker", status)
+    roots = storage_roots("/var/lib/docker", status, str(tmp_path))
     # Assert
     assert roots == ["/var/lib/docker"]
 

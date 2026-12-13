@@ -53,7 +53,11 @@ def _in_use_images(runner: Runner) -> set[str]:
     return {c.get("Image", "") for c in _inspect(runner, "container", ids)} - {""}
 
 
-def storage_roots(docker_root: str | None, driver_status: str) -> list[str]:
+def storage_roots(
+    docker_root: str | None,
+    driver_status: str,
+    containerd_root: str = CONTAINERD_ROOT,
+) -> list[str]:
     """Directories whose filesystems hold Docker's reclaimable bytes.
 
     The Docker root always; the containerd root too when the daemon uses the
@@ -61,9 +65,9 @@ def storage_roots(docker_root: str | None, driver_status: str) -> list[str]:
     """
     roots = [docker_root] if docker_root else []
     if CONTAINERD_SNAPSHOTTER in (driver_status or "") and os.path.isdir(
-        CONTAINERD_ROOT
+        containerd_root
     ):
-        roots.append(CONTAINERD_ROOT)
+        roots.append(containerd_root)
     return roots
 
 
