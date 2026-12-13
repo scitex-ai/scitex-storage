@@ -18,6 +18,7 @@ tags: [scitex-storage-cli-reference]
 | `backup --to DST [--yes]` | copy-verified second copy, source retained |
 | `retire MANIFEST [--also DIR] [--yes]` | delete a backed-up source (and hard-linked siblings) after a fresh remote scrub + local re-hash; no staging |
 | `purge PATH --confirm PATH --reason TEXT [--yes]` | audited deletion of a disposable tree with no copy (migration leftover); refuses mounts, holders, protected paths; audit in `runtime/purge-logs/` |
+| `docker reclaim --reason TEXT [--older-than-hours 24] [--kind build-cache\|images\|volumes] [--yes]` | audited reclaim of disposable Docker state: idle build cache (`docker builder prune --filter until=`), dangling images used by no container (`docker image rm`, never `--force`), dangling anonymous volumes (`docker volume rm`); named volumes only listed; audit in `runtime/docker-reclaim-logs/` (exit 18 refused, 19 partial) |
 | `worktree reclaim [REPO ...] [--match GLOB] [--protect NAME] [--min-idle 2h] [--yes]` | remove finished linked git worktrees after seven gates, rescuing `GITIGNORED/**`; audit in `runtime/worktree-reclaim-logs/` (exit 18 = repo refused, 22 = a removal failed); see [12_worktree-reclaim.md](12_worktree-reclaim.md) |
 | `restore`, `reclaim-restore`, `relocate-restore` | bring data back |
 | `relocate PLAN.yaml --root DIR [--yes]` | apply an ordered move plan: simulated, merge-safe, conflict-refusing, reversible |

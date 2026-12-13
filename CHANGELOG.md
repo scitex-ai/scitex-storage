@@ -7,6 +7,26 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-13
+
+- **New `docker reclaim` verb: audited reclaim of disposable Docker state.**
+  CI jobs and test fixtures leave build cache, dangling images and anonymous
+  volumes behind (measured 2026-12-13 on one host: 50 GB build cache, 5
+  dangling images of ~3.9 GB, 59 anonymous dangling volumes of ~5 GB).
+  `purge` cannot touch them because the daemon owns their metadata.
+  - Build cache: idle records last used at least `--older-than-hours` ago
+    (default 24), pruned by the daemon with `docker builder prune --filter
+    until=`. Records shared with image layers are counted but not estimated.
+  - Images: dangling, that old, and referenced by no container in any state;
+    `docker image rm` without `--force`.
+  - Volumes: dangling, labelled `com.docker.volume.anonymous`, that old;
+    `docker volume rm`. Named volumes are listed, never removed.
+  - Dry-run by default; `--yes` re-plans, removes only objects present in
+    both plans, writes an fsynced audit record to `runtime/docker-reclaim-logs/`
+    before the first removal, and records free space of the Docker root before
+    and after, per kind. Exit 18 = refused, 19 = partial. `--kind` restricts
+    the run. Supersedes the unmerged `docker-volumes prune` proposal (#194).
+
 ## [0.9.0] - 2026-12-06
 
 - **Fix: `snapshot create` stored no files from an overlayfs source and

@@ -151,6 +151,18 @@ investigation, even when the manual opt-in is supplied.
     removal, an fsynced `intent` record precedes the rescue and the removal, and
     branches are never deleted. Details: [12_worktree-reclaim.md](12_worktree-reclaim.md).
 
+13. Docker state (`docker reclaim --reason TEXT --yes`) is never unlinked as a
+    tree: the daemon owns its metadata, so removal goes through the docker CLI.
+    Images must be dangling, older than `--older-than-hours`, and referenced by
+    no container in any state; they are removed with `docker image rm` without
+    `--force`. Volumes must be dangling, carry the daemon's own
+    `com.docker.volume.anonymous` label, and be that old; named volumes are
+    listed, never removed. Build cache is pruned by the daemon with
+    `--filter until=<N>`, which skips records in use. An unknown age is never
+    old. `--yes` re-plans, removes only images and volumes present in both
+    plans, and writes an fsynced audit to `runtime/docker-reclaim-logs/` before
+    the first removal.
+
 Applied archive, backup, and restore attempts record a private JSON log in
 `~/.scitex/scitex-storage/runtime/transfer-logs/`. Each retry has its own
 record with time, endpoints, stage, and outcome. Checksummed copy and

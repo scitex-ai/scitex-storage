@@ -67,6 +67,7 @@ VERB_REGISTRY: dict[str, str] = {
     "restore": "._archive_cmd:restore_cmd",
     "retire": "._retire_cmd:retire_cmd",
     "purge": "._purge_cmd:purge_cmd",
+    "docker": "._docker_cmd:docker_group",
     "reclaim": "._reclaim_cmd:reclaim_cmd",
     "reclaim-restore": "._reclaim_cmd:reclaim_restore_cmd",
     "relocate": "._relocate_cmd:relocate_cmd",
