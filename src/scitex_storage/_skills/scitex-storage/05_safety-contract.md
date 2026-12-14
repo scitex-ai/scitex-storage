@@ -123,23 +123,19 @@ investigation, even when the manual opt-in is supplied.
    it backwards and refuses to overwrite. Links are relative directory symlinks
    only; file and absolute links are refused.
 
-10. Purge (`purge PATH --confirm PATH --reason TEXT --yes`) deletes a tree that
-    has no copy and needs none. It is the only verb that does, so it carries no
+10. Purge (`purge PATH --confirm PATH --reason TEXT --yes`) deletes a tree
+    with no copy that needs none. It is the only verb that does, so it has no
     content check and instead refuses: `/`, top-level paths, mount points,
-    symlinks, non-canonical paths, the home directory and its ancestors; any
+    symlinks, non-canonical paths, $HOME and its ancestors; any
     mount at or under PATH or bind mount whose source is inside it, in every
     readable mount namespace; any process holding PATH as cwd, root, exe, open
     file or mapping; and any process or mount table it could not inspect (run
     as root to measure "unused"). The walk never crosses filesystems. `--yes`
     re-plans, writes an fsynced audit to `runtime/purge-logs/` before the first
     unlink (no audit, no delete), then records `free_bytes_before`/`after` and
-    `bytes_freed`. PATH may be a regular file: it is unlinked under the same
-    guards and the audit records `type=file`, `size` and `inode` (a tree is
-    `type=directory`); devices, sockets and fifos are refused. SQLite
-    sidecars `<db>-wal` and `<db>-shm` go only with `--with-sidecars`, and
-    only as regular files nobody holds; by default exactly the named file
-    is removed. Prefer `reclaim`, `move` or `backup` + `retire` whenever a
-    copy or a rollback window is worth keeping.
+    `bytes_freed`. A file is unlinked (audit: type, size, inode); SQLite
+    `-wal`/`-shm` go only with `--with-sidecars`. Prefer `reclaim`, `move`
+    or `backup` + `retire` when a copy or undo window is worth keeping.
 
 11. Tier moves every unit through `apply_archive` and writes its pointer only
     after a content-verified, staged move; the run log precedes the first
