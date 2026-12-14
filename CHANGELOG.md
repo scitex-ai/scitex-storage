@@ -7,6 +7,15 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **Fix: `purge` of a regular file failed and removed nothing.** `apply_purge`
+  called `shutil.rmtree`, which raises `NotADirectoryError` on a file; the
+  audit went `deleting` -> `failed`. A regular file is now unlinked under the
+  same guards (confirm path, symlink refusal, holders, mounts, protected
+  paths), and the audit records `type` (`file`/`directory`), `size` and
+  `inode`. Devices, sockets and fifos are refused. New opt-in
+  `--with-sidecars` (`with_sidecars=True`) also removes an SQLite database's
+  `<db>-wal` and `<db>-shm` when they are regular files nobody holds; by
+  default only the named file is removed.
 - **New `release swap` / `release rollback` / `release list`: audited switch
   of a dataset's served release.** A dataset refreshed monthly or quarterly
   (e.g. a local OpenAlex database) is built beside the release it replaces;

@@ -1,4 +1,4 @@
-"""Audited deletion of a local tree the operator has declared disposable.
+"""Audited deletion of a local tree or file the operator has declared disposable.
 
 ``purge`` is for data that has no copy to verify against and needs none: a
 leftover from a completed migration, a stale cache, a superseded runtime
@@ -16,6 +16,11 @@ the original for a retention window (``move``, ``sweep-restorable``).
 * the walk never crosses into another filesystem;
 * an audit record is written and fsynced BEFORE the first unlink. If it
   cannot be written, nothing is deleted.
+
+A regular file is removed with ``unlink`` under the same guards; its audit
+records ``type=file``, ``size`` and ``inode``. SQLite sidecars (``<db>-wal``,
+``<db>-shm``) are removed only with ``with_sidecars=True``, and only when
+they are regular files nobody holds; by default exactly the named file goes.
 
 The plan is computed again immediately before deleting, so a holder or
 mount that appeared after the dry-run still refuses.
@@ -47,6 +52,11 @@ class PurgeRefusedError(RuntimeError):
 class PurgePlan:
     path: str
     reason: str
+    kind: str = ""
+    size: int | None = None
+    inode: int | None = None
+    with_sidecars: bool = False
+    sidecars: list[str] = field(default_factory=list)
     entries: int = 0
     apparent_bytes: int = 0
     allocated_bytes: int = 0
@@ -211,12 +221,25 @@ def _protected(path: Path) -> str | None:
     return None
 
 
+#: SQLite companions of ``<db>``: the write-ahead log and its shared-memory
+#: index. Removed only with ``with_sidecars=True``; by default exactly the
+#: named file goes. A rollback journal (``-journal``) is not included: it
+#: exists only during a write, which the holder check already refuses.
+SQLITE_SIDECARS = ("-wal", "-shm")
+
+
 def plan_purge(
-    path, *, reason: str, confirm: str, proc: Path = Path("/proc")
+    path,
+    *,
+    reason: str,
+    confirm: str,
+    proc: Path = Path("/proc"),
+    with_sidecars: bool = False,
 ) -> PurgePlan:
-    """Inspect ``path`` and list every reason it must not be deleted. Read-only."""
+    """Inspect ``path`` (a directory tree or a regular file) and list every
+    reason it must not be deleted. Read-only."""
     given = Path(path)
-    plan = PurgePlan(path=str(given), reason=reason)
+    plan = PurgePlan(path=str(given), reason=reason, with_sidecars=with_sidecars)
     if not given.is_absolute():
         plan.refusals.append(f"path must be absolute: {given}")
         return plan
@@ -237,10 +260,17 @@ def plan_purge(
     if blocked:
         plan.refusals.append(blocked)
         return plan
+    _classify(given, plan)
+    if not plan.kind:
+        return plan
 
     plan.mounts, unreadable_tables = _find_mounts(given, proc)
     plan.refusals += [f"in use as {m}" for m in plan.mounts]
-    plan.holders, uninspectable = _find_holders(given, proc)
+    plan.holders, uninspectable = [], 0
+    for target in [given, *map(Path, plan.sidecars)]:
+        holders, blocked_count = _find_holders(target, proc)
+        plan.holders += holders
+        uninspectable = max(uninspectable, blocked_count)
     plan.refusals += [f"held by {h}" for h in plan.holders]
     if uninspectable:
         plan.refusals.append(
@@ -251,10 +281,36 @@ def plan_purge(
         plan.refusals.append(f"could not read {unreadable_tables} mount table(s)")
 
     try:
-        _measure(given, plan)
+        for target in [given, *map(Path, plan.sidecars)]:
+            _measure(target, plan)
     except OSError as exc:
         plan.refusals.append(f"could not walk {given}: {exc}")
     return plan
+
+
+def _classify(given: Path, plan: PurgePlan) -> None:
+    """Directory or regular file; anything else (device, socket, fifo) refuses."""
+    info = os.lstat(given)
+    if stat.S_ISDIR(info.st_mode):
+        plan.kind = "directory"
+    elif stat.S_ISREG(info.st_mode):
+        plan.kind, plan.size, plan.inode = "file", info.st_size, info.st_ino
+    else:
+        plan.refusals.append(f"neither a directory nor a regular file: {given}")
+        return
+    if not plan.with_sidecars:
+        return
+    if plan.kind != "file":
+        plan.refusals.append("--with-sidecars applies to a file (an SQLite database)")
+        return
+    for suffix in SQLITE_SIDECARS:
+        sidecar = Path(f"{given}{suffix}")
+        if not os.path.lexists(sidecar):
+            continue
+        if sidecar.is_symlink() or not sidecar.is_file():
+            plan.refusals.append(f"sidecar is not a regular file: {sidecar}")
+        else:
+            plan.sidecars.append(str(sidecar))
 
 
 def _measure(root: Path, plan: PurgePlan) -> None:
@@ -304,7 +360,13 @@ def apply_purge(plan: PurgePlan, *, proc: Path = Path("/proc")) -> dict:
         datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         + f"-{uuid.uuid4().hex[:12]}.json"
     )
-    fresh = plan_purge(plan.path, reason=plan.reason, confirm=plan.path, proc=proc)
+    fresh = plan_purge(
+        plan.path,
+        reason=plan.reason,
+        confirm=plan.path,
+        proc=proc,
+        with_sidecars=plan.with_sidecars,
+    )
     audit = {
         "schema": SCHEMA,
         "operation": "purge",
@@ -312,6 +374,10 @@ def apply_purge(plan: PurgePlan, *, proc: Path = Path("/proc")) -> dict:
         "uid": os.getuid(),
         "sudo_user": os.environ.get("SUDO_USER"),
         "path": plan.path,
+        "type": fresh.kind,
+        "size": fresh.size,
+        "inode": fresh.inode,
+        "sidecars": fresh.sidecars,
         "reason": plan.reason,
         "plan": fresh.to_dict(),
         "started_at": _now(),
@@ -332,7 +398,7 @@ def apply_purge(plan: PurgePlan, *, proc: Path = Path("/proc")) -> dict:
 
     started = time.monotonic()
     try:
-        shutil.rmtree(plan.path)
+        _delete(fresh)
     except BaseException as exc:
         audit.update(
             status="failed",
@@ -354,6 +420,15 @@ def apply_purge(plan: PurgePlan, *, proc: Path = Path("/proc")) -> dict:
     )
     atomic_json(log_path, audit)
     return audit
+
+
+def _delete(plan: PurgePlan) -> None:
+    """A tree goes with rmtree; a file (and opted-in sidecars) with unlink."""
+    if plan.kind == "directory":
+        shutil.rmtree(plan.path)
+        return
+    for target in [plan.path, *plan.sidecars]:
+        os.unlink(target)
 
 
 def _try_write(path: Path, value: dict) -> None:
