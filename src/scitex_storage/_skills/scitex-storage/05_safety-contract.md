@@ -133,7 +133,12 @@ investigation, even when the manual opt-in is supplied.
     as root to measure "unused"). The walk never crosses filesystems. `--yes`
     re-plans, writes an fsynced audit to `runtime/purge-logs/` before the first
     unlink (no audit, no delete), then records `free_bytes_before`/`after` and
-    `bytes_freed`. Prefer `reclaim`, `move` or `backup` + `retire` whenever a
+    `bytes_freed`. PATH may be a regular file: it is unlinked under the same
+    guards and the audit records `type=file`, `size` and `inode` (a tree is
+    `type=directory`); devices, sockets and fifos are refused. SQLite
+    sidecars `<db>-wal` and `<db>-shm` go only with `--with-sidecars`, and
+    only as regular files nobody holds; by default exactly the named file
+    is removed. Prefer `reclaim`, `move` or `backup` + `retire` whenever a
     copy or a rollback window is worth keeping.
 
 11. Tier moves every unit through `apply_archive` and writes its pointer only

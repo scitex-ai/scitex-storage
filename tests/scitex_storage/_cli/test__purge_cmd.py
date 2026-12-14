@@ -107,4 +107,16 @@ def test_cli_purge_dry_run_wins_over_yes(tmp_path):
     assert (root / "a.bin").exists()
 
 
+def test_cli_purge_dry_run_reports_a_file_as_type_file(tmp_path):
+    # Arrange
+    db = tmp_path / "work" / "index.sqlite"
+    db.parent.mkdir(parents=True)
+    db.write_bytes(b"d" * 4_096)
+    args = ["purge", str(db), "--confirm", str(db), "--reason", "x", "--json"]
+    # Act
+    result = CliRunner().invoke(main, args)
+    # Assert
+    assert json.loads(result.output)["kind"] == "file"
+
+
 # EOF

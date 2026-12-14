@@ -353,4 +353,114 @@ def test_apply_without_an_audit_destination_deletes_nothing(tree, proc, home):
     assert (tree / "a.bin").exists()
 
 
+@pytest.fixture
+def db(tmp_path):
+    path = tmp_path / "work" / "index.sqlite"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"d" * 8_192)
+    return path
+
+
+def _file_plan(path, proc, **kwargs):
+    return plan_purge(path, reason=REASON, confirm=str(path), proc=proc, **kwargs)
+
+
+def test_plan_reports_a_regular_file_as_type_file(db, proc, home):
+    # Arrange
+    target = db
+    # Act
+    plan = _file_plan(target, proc)
+    # Assert
+    assert (plan.ready, plan.kind, plan.size) == (True, "file", 8_192)
+
+
+def test_plan_of_a_file_reports_the_bytes_it_frees(db, proc, home):
+    # Arrange
+    expected = os.lstat(db).st_blocks * 512
+    # Act
+    plan = _file_plan(db, proc)
+    # Assert
+    assert plan.expected_bytes_freed == expected
+
+
+def test_apply_unlinks_a_regular_file(db, proc, home):
+    # Arrange
+    plan = _file_plan(db, proc)
+    # Act
+    apply_purge(plan, proc=proc)
+    # Assert
+    assert not db.exists()
+
+
+def test_apply_audits_a_file_with_type_size_and_inode(db, proc, home):
+    # Arrange
+    inode = os.lstat(db).st_ino
+    # Act
+    audit = apply_purge(_file_plan(db, proc), proc=proc)
+    # Assert
+    record = json.loads(Path(audit["audit_log"]).read_text())
+    assert (record["status"], record["type"], record["size"], record["inode"]) == (
+        "purged", "file", 8_192, inode,
+    )
+
+
+def test_plan_refuses_a_symlink_to_a_file(db, proc, home):
+    # Arrange
+    link = db.parent / "link.sqlite"
+    link.symlink_to(db)
+    # Act
+    plan = _file_plan(link, proc)
+    # Assert
+    assert any("symlink" in r for r in plan.refusals)
+
+
+def test_plan_refuses_a_fifo(tmp_path, proc, home):
+    # Arrange
+    fifo = tmp_path / "work" / "pipe"
+    fifo.parent.mkdir(parents=True)
+    os.mkfifo(fifo)
+    # Act
+    plan = _file_plan(fifo, proc)
+    # Assert
+    assert any("regular file" in r for r in plan.refusals)
+
+
+def test_apply_without_sidecars_keeps_the_wal(db, proc, home):
+    # Arrange
+    wal = Path(f"{db}-wal")
+    wal.write_bytes(b"w")
+    # Act
+    apply_purge(_file_plan(db, proc), proc=proc)
+    # Assert
+    assert wal.exists()
+
+
+def test_apply_with_sidecars_removes_wal_and_shm(db, proc, home):
+    # Arrange
+    for suffix in ("-wal", "-shm"):
+        Path(f"{db}{suffix}").write_bytes(b"s")
+    # Act
+    apply_purge(_file_plan(db, proc, with_sidecars=True), proc=proc)
+    # Assert
+    assert sorted(p.name for p in db.parent.iterdir()) == []
+
+
+def test_plan_refuses_sidecars_for_a_directory(tree, proc, home):
+    # Arrange
+    target = tree
+    # Act
+    plan = _file_plan(target, proc, with_sidecars=True)
+    # Assert
+    assert any("--with-sidecars" in r for r in plan.refusals)
+
+
+def test_apply_audits_a_tree_as_type_directory(tree, proc, home):
+    # Arrange
+    plan = _plan(tree, proc)
+    # Act
+    audit = apply_purge(plan, proc=proc)
+    # Assert
+    assert audit["type"] == "directory"
+
+
 # EOF
