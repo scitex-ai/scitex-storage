@@ -287,7 +287,7 @@ def _size(side: dict) -> str:
     if "apparent_bytes" not in side:
         return ""
     return (
-        f"  ({side['entries']:,} entries, {side["apparent_bytes"] / 2**30:.2f} GiB)"
+        f"  ({side['entries']:,} entries, {side['apparent_bytes'] / 2**30:.2f} GiB)"
     )
 
 
