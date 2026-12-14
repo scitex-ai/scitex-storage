@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-14
+
 - **Fix: `purge` of a regular file failed and removed nothing.** `apply_purge`
   called `shutil.rmtree`, which raises `NotADirectoryError` on a file; the
   audit went `deleting` -> `failed`. A regular file is now unlinked under the
