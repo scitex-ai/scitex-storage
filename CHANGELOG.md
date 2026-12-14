@@ -7,6 +7,31 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **New `release swap` / `release rollback` / `release list`: audited switch
+  of a dataset's served release.** A dataset refreshed monthly or quarterly
+  (e.g. a local OpenAlex database) is built beside the release it replaces;
+  switching the "current" pointer is the step that changes what every consumer
+  reads, and it had no record.
+  - `release swap --dataset D --link CURRENT --to NEW [--from OLD]` flips the
+    symlink atomically (temporary symlink renamed over it, directory fsynced,
+    result verified); a relative link stays relative. `--keep-previous` also
+    points `<link>.previous` at the outgoing release. Nothing is deleted.
+  - `--record-only` records a switch performed elsewhere (PostgreSQL schema or
+    database rename); FROM and TO are names.
+  - Refuses (exit 18) a missing or empty target, a target already current, a
+    target resolving outside the allowed `--root`s (default: the link's
+    directory), a link that moved since `--from`, a link that is not a
+    symlink, and top-level/home link paths.
+  - Dry-run by default and writes nothing; `--yes` re-plans and writes an
+    fsynced record to `runtime/release-logs/` (schema
+    `scitex-storage.release-log/v1`) before the flip: who, host, when, both
+    sides with entries, bytes and a stat-only listing fingerprint, the reason,
+    and the rollback command. Refusals under `--yes` are recorded too.
+  - `release rollback` swaps back to the release before the newest applied
+    change; `release list` shows the records. Python API:
+    `plan_release_swap`, `plan_release_rollback`, `apply_release_swap`,
+    `list_releases`, `ReleaseSwapPlan`, `ReleaseRefusedError`.
+
 ## [0.10.0] - 2026-12-13
 
 - **New `docker reclaim` verb: audited reclaim of disposable Docker state.**
