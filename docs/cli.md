@@ -163,6 +163,28 @@ configured by `tier.env.example`.
 | `--max-depth D` | unlimited | Cap recursion depth (login-node / network-path safety) |
 | `--json` | off | Emit machine-readable JSON instead of the text report |
 
+```bash
+scitex-storage release swap --dataset D --to NEW [--from OLD] --link CURRENT [--root DIR ...] [--keep-previous] [--record-only] [--no-measure] --reason TEXT [--dry-run] [--yes] [--json]
+scitex-storage release rollback --dataset D [--link CURRENT] [--root DIR ...] [--record-only] --reason TEXT [--yes] [--json]
+scitex-storage release list [--dataset D] [--limit N] [--json]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--dataset` | (required) | Dataset name, e.g. `openalex` |
+| `--to` | (required) | New release: absolute path (symlink mode) or a name (`--record-only`) |
+| `--from` | what `--link` points at | Release being replaced; must match the link, else refused |
+| `--link` | (required unless `--record-only`) | The "current" symlink consumers read; flipped by an atomic rename |
+| `--root DIR` | the link's directory | Allowed root for `--to` (repeatable) |
+| `--keep-previous` | off | Also point `<link>.previous` at the outgoing release |
+| `--record-only` | off | The switch happened elsewhere (PostgreSQL schema/database rename); only write the audit |
+| `--yes` | off | Re-check, write the audit record (`runtime/release-logs/`), then switch. Without it: plan only, nothing written |
+
+Refusals (missing or empty `--to`, `--to` outside the roots, link moved
+since `--from`, link not a symlink) exit 18. Each record carries who, host,
+when, both sides with sizes and a stat-only fingerprint, the reason and the
+rollback command. `release rollback` undoes the newest applied change.
+
 Other top-level commands (ecosystem-standard, per every scitex-* CLI):
 `list-python-apis` (introspect the Python API), `mcp list-tools`
 (no MCP server shipped yet — reports zero tools), `--help-recursive`.

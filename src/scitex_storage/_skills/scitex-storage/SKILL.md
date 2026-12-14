@@ -38,4 +38,6 @@ content versions that retain their source.
   refusals, copy, retention, restore test, status file for `alarm`
 - [12_worktree-reclaim.md](12_worktree-reclaim.md) — remove finished linked
   git worktrees: gates, rescue of ignored files, audit
+- [13_release-swap.md](13_release-swap.md) — switch a dataset's served release
+  (atomic symlink flip or record-only), audit, rollback, list
 - [20_env-vars.md](20_env-vars.md) — every supported env var
