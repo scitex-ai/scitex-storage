@@ -60,6 +60,9 @@ _GROUP_KWARGS = spec_group_kwargs(
         "but retains the source (manifest marked `retained_source`). "
         "`purge` deletes a disposable tree with no copy, refusing mounts, "
         "holders and protected paths and writing an audit record first. "
+        "`release swap` flips a dataset current-release symlink atomically "
+        "(or records a switch done elsewhere), audited, with "
+        "`release rollback` and `release list`. "
         "`reclaim` moves a path aside "
         "into a reversible local archive (default adjacent `.old/`, or "
         "--archive-root on another filesystem to free inodes) instead of "
@@ -104,6 +107,7 @@ _GROUP_KWARGS = spec_group_kwargs(
                 "restore",
                 "retire",
                 "purge",
+                "release",
                 "docker",
                 "reclaim",
                 "reclaim-restore",
