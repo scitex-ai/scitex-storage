@@ -15,6 +15,8 @@ tags: [scitex-storage-cli-reference]
 | `archive --to DST [--yes] [--verify-content] [--retire-source]` | tier move + verified delete (or restorable staging) |
 | `tier ROOT --to DST [--target-used-percent P] [--yes]` | move cold files/subtrees of ROOT through `archive`, leave `<path>.stx-tiered.json` pointers; run log in `runtime/tier-logs/` (exit 21 = a unit failed) |
 | `sweep-restorable [--verify-remote] [--max-bytes 4TiB] [--yes]` | delete expired restorable-staged trees (dry-run lists); `--verify-remote` re-hashes remote archive copies so their originals can go (exit 22 = a deletion errored) |
+| `maintain [--policy F] [--level ok\|warn\|critical] [--kinds K,...] [--yes]` | run the per-host policy (`~/.scitex/scitex-storage/policy.<host>.yaml`): expire idle cache/TMPDIR/scratchpad units, worktree reclaim, docker reclaim, images prune, runners prune, stepped by free-space level; every deletion via the owning audited verb; `--print-default-policy` to start one (exit 23 = a rule failed) |
+| `placement check [--scratch /scratch]` | read-only: caches, TMPDIR, scratchpads, venvs, docker/containerd roots, runner work on `/` while scratch exists; home leftovers (`*.pre-*`, `*.bak`) listed for review (exit 24 = misplaced) |
 | `job run --job NAME --step STEP -- VERB ARGS...` | run a scheduled step and record ok/failed (usage errors included) in `runtime/jobs/NAME.json`; exit code passed through; `alarm --job-status FILE` pages CRITICAL on a failed step |
 | `backup --to DST [--yes]` | copy-verified second copy, source retained |
 | `retire MANIFEST [--also DIR] [--yes]` | delete a backed-up source (and hard-linked siblings) after a fresh remote scrub + local re-hash; no staging |

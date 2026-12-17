@@ -7,6 +7,32 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **New `maintain`: storage that remediates, not only alarms.** Disks filled
+  over and over while scitex-storage only alarmed. `maintain` reads a per-host
+  policy (`~/.scitex/scitex-storage/policy.<host>.yaml`, else `policy.yaml`,
+  else a built-in default shown by `--print-default-policy`) and runs the
+  rules due at the measured level (ok / warn at 15% free / critical at 5%):
+  `expire` (cache, TMPDIR and scratchpad units idle for N days, deleted via
+  `purge`), `worktree-reclaim`, `docker-reclaim`, `images-prune` and
+  `runners-prune`. It never touches `~/proj` research trees, git repositories,
+  live database directories (`PG_VERSION`) or key material. Each rule is a
+  step of the `maintain` job for `alarm --job-status`. It is dry-run by
+  default and `--yes` applies.
+- **`alarm --maintain [--maintain-kinds ...]`** runs the policy as soon as a
+  disk reaches warn or critical.
+- **New `placement check`** flags caches, `$TMPDIR`, agent scratchpads,
+  venvs, the Docker data-root, the containerd root and runner work trees
+  that sit on `/` while `/scratch` exists, each over 1 GiB. It also lists
+  large home leftovers (`*.pre-*`, `*.bak`, `*-old`) for human review.
+  Exit 24 when anything is misplaced.
+- **Fix (P1): `worktree reclaim` and `purge` could treat a live
+  containerised agent's directory as unused.** The holder scan compared
+  `/proc/<pid>/cwd` as a path, and a process in another mount namespace
+  reports a path such as `/work/repo` that never matches the host path. Two
+  live agent worktrees were removed on 2026-12-06. A process's cwd and root
+  are now also compared by (device, inode) up their ancestor chain.
+- **`timers install` runs every job through `job run`**, so each timer's
+  outcome is recorded for the alarm. New jobs: `maintain`, `placement-check`.
 - **New `runners prune` verb.** Self-hosted CI runners keep every checkout
   under `_work/<repo>` forever. A host that joined the CI pool on 2026-12-02
   went from 101 GiB to 55 GiB free in an hour, and in total ~1.3 TB of stale
