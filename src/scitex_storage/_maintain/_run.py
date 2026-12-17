@@ -141,6 +141,7 @@ def run_policy(
     level: str | None = None,
     kinds: list[str] | None = None,
     record: bool = True,
+    job: str = "maintain",
 ) -> dict:
     """Run every due rule once. ``level`` overrides the measured level."""
     from .._cli import main
@@ -156,7 +157,7 @@ def run_policy(
         "applied": apply,
         "rules": [],
     }
-    status = default_job_status_path("maintain")
+    status = default_job_status_path(job)
     for rule in policy.rules:
         if kinds and rule.kind not in kinds:
             continue
@@ -199,7 +200,7 @@ def run_policy(
         report["rules"].append(entry)
         if record and apply:
             try:
-                record_job_step(status, "maintain", rule.name, ok, detail)
+                record_job_step(status, job, rule.name, ok, detail)
             except OSError:
                 pass
     report["filesystems_after"] = measure(policy)[1]

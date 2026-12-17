@@ -63,12 +63,18 @@ def maintenance_group() -> None:
     help="Comma-separated rule kinds to run (e.g. expire,runners-prune for a "
     "root timer; the rest from a user timer).",
 )
+@click.option(
+    "--job",
+    default="maintain",
+    show_default=True,
+    help="Job status name (runtime/jobs/JOB.json); give a root timer its own.",
+)
 @click.option("--print-default-policy", is_flag=True, help="Print the default policy.")
 @click.option("--dry-run", is_flag=True, help="Preview only (wins over --yes).")
 @click.option("--yes", "-y", "confirmed", is_flag=True, help="Apply the due rules.")
 @click.option("--json", "as_json", is_flag=True, help="Emit JSON.")
 def maintain_cmd(
-    policy_path, level, kinds, print_default_policy, dry_run, confirmed, as_json
+    policy_path, level, kinds, job, print_default_policy, dry_run, confirmed, as_json
 ) -> None:
     from .._maintain import DEFAULT_POLICY, load_policy, run_policy
 
@@ -81,7 +87,11 @@ def maintain_cmd(
         raise click.ClickException(str(exc)) from exc
     selected = [k.strip() for k in kinds.split(",")] if kinds else None
     report = run_policy(
-        policy, apply=confirmed and not dry_run, level=level, kinds=selected
+        policy,
+        apply=confirmed and not dry_run,
+        level=level,
+        kinds=selected,
+        job=job,
     )
     if as_json:
         click.echo(json.dumps(report, indent=2, default=str))
