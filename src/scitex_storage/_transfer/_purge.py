@@ -158,9 +158,59 @@ def _find_mounts(path: Path, proc: Path) -> tuple[list[str], int]:
     return sorted(found), unreadable
 
 
+def _dir_identity(path) -> tuple[int, int] | None:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
+
+
+def _cwd_inside_by_identity(link: Path, target_id: tuple[int, int]) -> bool:
+    """True when the directory behind ``link`` is ``target`` or beneath it.
+
+    Compares (device, inode) while walking ``..`` from the process's own view
+    of the directory. A process in a container (another mount namespace, a
+    bind mount) reports a cwd like ``/work/repo`` that never string-matches
+    the host path, so the path test alone declared live agent worktrees
+    unused and ``worktree reclaim`` removed two of them (2026-12-06).
+    """
+    try:
+        fd = os.open(link, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return False
+    try:
+        seen = None
+        for _ in range(128):
+            st = os.fstat(fd)
+            here = (st.st_dev, st.st_ino)
+            if here == target_id:
+                return True
+            if here == seen:  # reached the root of the process's view
+                return False
+            seen = here
+            parent = os.open("..", os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
+            os.close(fd)
+            fd = parent
+        return False
+    except OSError:
+        return False
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
 def _find_holders(path: Path, proc: Path) -> tuple[list[str], int]:
-    """Processes whose cwd/root/exe/fd/mapping lies under ``path``."""
+    """Processes whose cwd/root/exe/fd/mapping lies under ``path``.
+
+    Paths are compared as strings, and a process's cwd and root are also
+    compared by (device, inode) up their ancestor chain, which catches
+    processes in another mount namespace (containerised agents).
+    """
     target = str(path)
+    target_id = _dir_identity(path)
     holders: list[str] = []
     uninspectable = 0
     me = os.getpid()
@@ -193,6 +243,13 @@ def _find_holders(path: Path, proc: Path) -> tuple[list[str], int]:
             resolved = resolved.removesuffix(" (deleted)")
             if _within(resolved, target):
                 hits.append(f"{link.name}={resolved}")
+            elif (
+                link.name in ("cwd", "root")
+                and target_id is not None
+                and resolved != "/"
+                and _cwd_inside_by_identity(link, target_id)
+            ):
+                hits.append(f"{link.name}={resolved} (same inode, other namespace)")
         try:
             for line in (entry / "maps").read_text().splitlines():
                 parts = line.split(maxsplit=5)

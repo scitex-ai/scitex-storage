@@ -307,6 +307,18 @@ def check_rails(names: list[str], email_profile: str | None = None) -> dict:
     help="Age of the newest recorded job step that raises WARN (2x: CRITICAL).",
 )
 @click.option(
+    "--maintain",
+    "run_maintain",
+    is_flag=True,
+    help="On a warn/critical disk, also run the maintenance policy (`maintain "
+    "--yes`) at that level.",
+)
+@click.option(
+    "--maintain-kinds",
+    default=None,
+    help="Rule kinds --maintain may run (comma-separated; default all).",
+)
+@click.option(
     "--check-notify",
     is_flag=True,
     help="Validate the selected rails WITHOUT sending, then exit (30 if a rail fails).",
@@ -327,6 +339,8 @@ def alarm_cmd(
     restore_test_max_age_days: float,
     job_statuses: tuple[str, ...],
     job_max_age_hours: float,
+    run_maintain: bool,
+    maintain_kinds: str | None,
     check_notify: bool,
 ) -> None:
     rail_names = parse_rails(notify_spec)
@@ -427,6 +441,10 @@ def alarm_cmd(
         "message": format_alarm(alarm),
         "filesystems": readings,
     }
+    if run_maintain:
+        from ._alarm_remediate import remediate
+
+        payload["maintain"] = remediate(alarm, maintain_kinds)
     click.echo(json.dumps(payload, indent=2) if as_json else _human(payload))
     if result.is_failure:
         raise SystemExit(EXIT_PUSH_REFUSED)
