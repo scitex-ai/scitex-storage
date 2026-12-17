@@ -40,12 +40,12 @@ JOBS: dict[str, tuple[str, ...]] = {
     "sweep-restorable": ("sweep-restorable",),
     "tier": ("tier",),
     "docker-reclaim": ("docker", "reclaim"),
-    "maintain": ("maintain",),
-    "placement-check": ("placement", "check"),
+    "maintenance": ("maintenance", "run"),
+    "placement-validate": ("placement", "validate"),
 }
 
 #: Jobs that only read: no ``--yes`` is appended.
-READ_ONLY_JOBS = {"alarm", "placement-check"}
+READ_ONLY_JOBS = {"alarm", "placement-validate"}
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 _EVERY = re.compile(r"^[0-9]+(s|min|h|d)$")

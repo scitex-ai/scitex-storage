@@ -25,7 +25,7 @@ def timers_group() -> None:
     **spec_command_kwargs(
         summary="Render and enable a .service/.timer pair for one job.",
         description=(
-            "JOB is one of: alarm, runners-prune, sweep-restorable, tier, maintain, placement-check, "
+            "JOB is one of: alarm, runners-prune, sweep-restorable, tier, maintenance, placement-validate, "
             "docker-reclaim. Each runs through `job run`, so its outcome lands in "
             "runtime/jobs/NAME.json for `alarm --job-status`. --args is the job's own argument string; "
             "mutating jobs get --yes appended, every job gets --json. The unit "

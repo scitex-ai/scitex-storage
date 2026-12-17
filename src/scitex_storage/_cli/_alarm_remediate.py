@@ -3,7 +3,7 @@
 """``alarm --maintain``: a warn/critical disk triggers the maintenance policy.
 
 An alarm alone told a human, and the disk kept filling until one acted. With
-``--maintain`` the same gather that raises WARN also runs ``maintain --yes``
+``--maintain`` the same gather that raises WARN also runs ``maintenance run --yes``
 at that level, so the stepped rules (expire, worktree reclaim, docker
 reclaim, ...) free space before anyone reads the mail. Only filesystem rows
 trigger it: a failed job or stale snapshot is not a full disk.

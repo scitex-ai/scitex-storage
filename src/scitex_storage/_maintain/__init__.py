@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Policy-driven storage maintenance (``scitex-storage maintain``) and the
-placement check (``scitex-storage placement check``)."""
+"""Policy-driven storage maintenance (``scitex-storage maintenance run``) and the
+placement check (``scitex-storage placement validate``)."""
 
 from ._placement import check_placement
 from ._policy import DEFAULT_POLICY, Policy, Rule, load_policy, parse_policy

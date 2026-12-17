@@ -310,7 +310,7 @@ def check_rails(names: list[str], email_profile: str | None = None) -> dict:
     "--maintain",
     "run_maintain",
     is_flag=True,
-    help="On a warn/critical disk, also run the maintenance policy (`maintain "
+    help="On a warn/critical disk, also run the maintenance policy (`maintenance run "
     "--yes`) at that level.",
 )
 @click.option(

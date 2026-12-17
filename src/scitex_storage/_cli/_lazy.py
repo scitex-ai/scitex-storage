@@ -83,7 +83,7 @@ VERB_REGISTRY: dict[str, str] = {
     "alarm": "._alarm_cmd:alarm_cmd",
     "snapshot": "._snapshot_cmd:snapshot_group",
     "job": "._job_cmd:job_group",
-    "maintain": "._maintain_cmd:maintain_cmd",
+    "maintenance": "._maintain_cmd:maintenance_group",
     "placement": "._maintain_cmd:placement_group",
     # NOTE: `list-python-apis`, `mcp` and `skills` are deliberately NOT here --
     # they are attached eagerly in __init__.py. See the comment there.

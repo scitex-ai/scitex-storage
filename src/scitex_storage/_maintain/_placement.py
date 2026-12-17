@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""``placement check``: disposable bulk sitting on the root disk while a
+"""``placement validate``: disposable bulk sitting on the root disk while a
 larger scratch filesystem exists.
 
 WHY (2026-12-17, scitex-compute-02 at 92% on /): the root disk held the

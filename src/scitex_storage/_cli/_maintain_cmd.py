@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""``scitex-storage maintain`` and ``scitex-storage placement check``."""
+"""``scitex-storage maintenance run`` and ``scitex-storage placement validate``."""
 
 from __future__ import annotations
 
@@ -10,14 +10,22 @@ import click
 
 from ._compat import spec_command_kwargs, spec_group_kwargs
 
-#: maintain ran and at least one due rule failed (recorded in the job status).
+#: maintenance run ran and at least one due rule failed (recorded in the job status).
 EXIT_MAINTAIN_RULE_FAILED = 23
-#: placement check found disposable bulk on / while scratch exists.
+#: placement validate found disposable bulk on / while scratch exists.
 EXIT_MISPLACED = 24
 
 
-@click.command(
-    "maintain",
+@click.group(
+    "maintenance",
+    **spec_group_kwargs(summary="Policy-driven storage maintenance (remediation)."),
+)
+def maintenance_group() -> None:
+    """Storage maintenance."""
+
+
+@maintenance_group.command(
+    "run",
     **spec_command_kwargs(
         summary="Run the host's maintenance policy once (hourly from a timer).",
         description=(
@@ -32,10 +40,10 @@ EXIT_MISPLACED = 24
             "default; --yes applies."
         ),
         examples=(
-            ("{prog} maintain", "show what the policy would do now"),
-            ("{prog} maintain --yes --json", "apply (what the hourly timer runs)"),
-            ("{prog} maintain --level warn", "plan as if a disk were at warn"),
-            ("{prog} maintain --print-default-policy", "start a host policy"),
+            ("{prog} maintenance run", "show what the policy would do now"),
+            ("{prog} maintenance run --yes --json", "apply (what the hourly timer runs)"),
+            ("{prog} maintenance run --level warn", "plan as if a disk were at warn"),
+            ("{prog} maintenance run --print-default-policy", "start a host policy"),
         ),
     ),
 )
@@ -110,9 +118,9 @@ def placement_group() -> None:
 
 
 @placement_group.command(
-    "check",
+    "validate",
     **spec_command_kwargs(
-        summary="Flag caches, TMPDIR, venvs, docker/containerd, runner work on / .",
+        summary="Flag caches, TMPDIR, venvs, docker/containerd, runner work on /.",
         description=(
             "Read-only. When SCRATCH exists on another filesystem, lists caches "
             "(~/.cache, uv, pip), $TMPDIR, agent scratchpads, virtualenvs over "
@@ -122,22 +130,22 @@ def placement_group() -> None:
             "when anything is misplaced (the alarm treats it as WARN)."
         ),
         examples=(
-            ("{prog} placement check", "human report"),
-            ("{prog} placement check --json --scratch /scratch", "machine report"),
+            ("{prog} placement validate", "human report"),
+            ("{prog} placement validate --json --scratch /scratch", "machine report"),
         ),
     ),
 )
 @click.option("--scratch", default="/scratch", show_default=True)
 @click.option("--no-sizes", is_flag=True, help="Skip du (faster, no size floor).")
 @click.option("--json", "as_json", is_flag=True, help="Emit JSON.")
-def placement_check_cmd(scratch, no_sizes, as_json) -> None:
+def placement_validate_cmd(scratch, no_sizes, as_json) -> None:
     from .._maintain import check_placement
 
     report = check_placement(scratch=scratch, measure_sizes=not no_sizes)
     if as_json:
         click.echo(json.dumps(report, indent=2))
     else:
-        lines = [f"placement check (scratch={scratch}): {report['level']}"]
+        lines = [f"placement validate (scratch={scratch}): {report['level']}"]
         if report.get("note"):
             lines.append(f"  {report['note']}")
         for m in report["misplaced"]:

@@ -6,7 +6,7 @@ WHY A POLICY FILE (2026-12-17): disks on the fleet filled "thousands of
 times" while scitex-storage only alarmed. Every remediation verb already
 existed (worktree reclaim, docker reclaim, images prune, runners prune,
 purge) but nothing ran them on a schedule with host-specific targets. The
-policy is that schedule's data: one YAML file per host, read by ``maintain``.
+policy is that schedule's data: one YAML file per host, read by ``maintenance run``.
 
 Location, first that exists:
 
@@ -16,7 +16,7 @@ Location, first that exists:
    the file name);
 3. ``~/.scitex/scitex-storage/policy.yaml``;
 4. the built-in :data:`DEFAULT_POLICY` (printed by
-   ``maintain --print-default-policy`` so a host can start from it).
+   ``maintenance run --print-default-policy`` so a host can start from it).
 
 LEVELS ARE STEPPED. ``levels`` sets the free-space percentages; the worst
 watched filesystem decides the level (ok > warn > critical). A rule runs when

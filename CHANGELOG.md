@@ -7,8 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-- **New `maintain`: storage that remediates, not only alarms.** Disks filled
-  over and over while scitex-storage only alarmed. `maintain` reads a per-host
+- **New `maintenance run`: storage that remediates, not only alarms.** Disks filled
+  over and over while scitex-storage only alarmed. `maintenance run` reads a per-host
   policy (`~/.scitex/scitex-storage/policy.<host>.yaml`, else `policy.yaml`,
   else a built-in default shown by `--print-default-policy`) and runs the
   rules due at the measured level (ok / warn at 15% free / critical at 5%):
@@ -20,7 +20,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   default and `--yes` applies.
 - **`alarm --maintain [--maintain-kinds ...]`** runs the policy as soon as a
   disk reaches warn or critical.
-- **New `placement check`** flags caches, `$TMPDIR`, agent scratchpads,
+- **New `placement validate`** flags caches, `$TMPDIR`, agent scratchpads,
   venvs, the Docker data-root, the containerd root and runner work trees
   that sit on `/` while `/scratch` exists, each over 1 GiB. It also lists
   large home leftovers (`*.pre-*`, `*.bak`, `*-old`) for human review.
@@ -32,7 +32,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   live agent worktrees were removed on 2026-12-06. A process's cwd and root
   are now also compared by (device, inode) up their ancestor chain.
 - **`timers install` runs every job through `job run`**, so each timer's
-  outcome is recorded for the alarm. New jobs: `maintain`, `placement-check`.
+  outcome is recorded for the alarm. New jobs: `maintenance`, `placement-validate`.
 - **New `runners prune` verb.** Self-hosted CI runners keep every checkout
   under `_work/<repo>` forever. A host that joined the CI pool on 2026-12-02
   went from 101 GiB to 55 GiB free in an hour, and in total ~1.3 TB of stale
