@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://scitex.ai">
-    <img src="docs/scitex-logo-blue-cropped.png" alt="SciTeX" width="400">
+    <img src="docs/scitex-icon-navy-inverted.png" alt="SciTeX" width="80">
   </a>
 </p>
 
@@ -443,7 +443,7 @@ scitex_storage/
                       sweep, sweep-status, archive, tier, restore, backup, scrub,
                       validate-inodes, verify-content, reclaim,
                       reclaim-restore, relocate, relocate-restore,
-                      fleet-status, alarm, document-sorter,
+                      worktree reclaim, fleet-status, alarm, document-sorter,
                       gui, start-gui, skills, mcp, list-python-apis
 ```
 

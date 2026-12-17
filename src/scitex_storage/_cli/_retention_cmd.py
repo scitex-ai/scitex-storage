@@ -18,7 +18,12 @@ import click
 
 from .._transfer._retention import sweep_restorable
 from ._compat import spec_command_kwargs
-from ._tier_cmd import SizeType
+from ._size import SizeType
+
+#: A deleting pass (``--yes``) hit at least one error. Outside the 10-19
+#: verdict range and distinct from ``tier``'s 21, so a timer log (and
+#: ``job run``) can tell a failed sweep from a clean one.
+EXIT_SWEEP_ERRORS = 22
 
 
 def _remote_verifier():
@@ -89,10 +94,10 @@ def _remote_verifier():
 @click.option("--max-items", type=click.IntRange(min=1), default=32, show_default=True)
 @click.option(
     "--max-bytes",
-    type=SizeType(),
+    type=SizeType(min=1),
     default=1024**3,
     show_default="1G",
-    help="Verify budget per pass (binary units: 500M, 64G, 2TiB). An original with "
+    help="Verify budget per pass (binary units: 500M, 64G, 4TiB, or plain bytes). An original with "
     "a remote copy costs twice its size, since both copies are hashed.",
 )
 @click.option(
@@ -142,6 +147,7 @@ def sweep_restorable_cmd(
                 indent=2,
             )
         )
+        _exit_on_errors(report, do_apply)
         return
     if do_apply:
         for path in report.removed:
@@ -161,6 +167,12 @@ def sweep_restorable_cmd(
         click.echo(f"REFUSED (not provably staged) {path}")
     for path, error in report.errors.items():
         click.echo(f"error {path}: {error}")
+    _exit_on_errors(report, do_apply)
+
+
+def _exit_on_errors(report, applied: bool) -> None:
+    if applied and report.errors:
+        raise SystemExit(EXIT_SWEEP_ERRORS)
 
 
 # EOF

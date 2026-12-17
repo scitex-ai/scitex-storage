@@ -67,15 +67,20 @@ VERB_REGISTRY: dict[str, str] = {
     "restore": "._archive_cmd:restore_cmd",
     "retire": "._retire_cmd:retire_cmd",
     "purge": "._purge_cmd:purge_cmd",
+    "release": "._release_cmd:release_group",
+    "docker": "._docker_cmd:docker_group",
     "reclaim": "._reclaim_cmd:reclaim_cmd",
     "reclaim-restore": "._reclaim_cmd:reclaim_restore_cmd",
     "relocate": "._relocate_cmd:relocate_cmd",
     "relocate-restore": "._relocate_cmd:relocate_restore_cmd",
+    "worktree": "._worktree_cmd:worktree_group",
     "move": "._move_cmd:move_cmd",
     "document-sorter": "._document_sorter_cmd:document_sorter_group",
     "verify-content": "._verify_content_cmd:verify_content_cmd",
     "fleet-status": "._fleet_status_cmd:fleet_status_cmd",
     "alarm": "._alarm_cmd:alarm_cmd",
+    "snapshot": "._snapshot_cmd:snapshot_group",
+    "job": "._job_cmd:job_group",
     # NOTE: `list-python-apis`, `mcp` and `skills` are deliberately NOT here --
     # they are attached eagerly in __init__.py. See the comment there.
     "gui": "._gui_cmd:gui_group",
@@ -184,5 +189,6 @@ def _unavailable_command(verb: str, module_name: str, exc: Exception):
         sys.exit(EXIT_VERB_UNAVAILABLE)
 
     return _unavailable
+
 
 # EOF

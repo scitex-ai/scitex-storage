@@ -14,6 +14,256 @@ versions follow [Semantic Versioning](https://semver.org/).
   option (default 7, minimum 0). Deletion still requires
   `sweep-restorable --verify-remote`, which re-hashes the remote copy first.
 
+## [0.11.1] - 2026-12-17
+
+- **Fix: `sweep-restorable --max-bytes` rejected size suffixes.** `tier`
+  accepted `2TiB` while `sweep-restorable` accepted only plain integers, so
+  the nightly tier unit's sweep step failed with "not a valid integer range"
+  on scitex-nas-03 for 20 nights in a row and expired staging was never freed.
+  Both verbs now share one size type (`500M`, `1.5G`, `4TiB`, plain bytes).
+- **`sweep-restorable --yes` exits 22 when a deletion errors**, so a timer can
+  tell a failed pass from a clean one (it used to exit 0 regardless).
+- **New `job run`: a scheduled step that fails now pages.** `scitex-storage job
+  run --job NAME --step STEP -- VERB ARGS...` runs the verb in-process and
+  records its outcome -- usage errors included, which a verb cannot report
+  about itself -- in `~/.scitex/scitex-storage/runtime/jobs/NAME.json`,
+  passing the verb's exit code through.
+- **`alarm --job-status FILE`** judges that file as `--snapshot-status` judges a
+  backup: a failed step is CRITICAL, no run within `--job-max-age-hours`
+  (default 26) is WARN and twice that CRITICAL, a missing file is WARN. The
+  example tier unit now wraps both steps in `job run`.
+
+## [0.11.0] - 2026-12-14
+
+- **Fix: `purge` of a regular file failed and removed nothing.** `apply_purge`
+  called `shutil.rmtree`, which raises `NotADirectoryError` on a file; the
+  audit went `deleting` -> `failed`. A regular file is now unlinked under the
+  same guards (confirm path, symlink refusal, holders, mounts, protected
+  paths), and the audit records `type` (`file`/`directory`), `size` and
+  `inode`. Devices, sockets and fifos are refused. New opt-in
+  `--with-sidecars` (`with_sidecars=True`) also removes an SQLite database's
+  `<db>-wal` and `<db>-shm` when they are regular files nobody holds; by
+  default only the named file is removed.
+- **New `release swap` / `release rollback` / `release list`: audited switch
+  of a dataset's served release.** A dataset refreshed monthly or quarterly
+  (e.g. a local OpenAlex database) is built beside the release it replaces;
+  switching the "current" pointer is the step that changes what every consumer
+  reads, and it had no record.
+  - `release swap --dataset D --link CURRENT --to NEW [--from OLD]` flips the
+    symlink atomically (temporary symlink renamed over it, directory fsynced,
+    result verified); a relative link stays relative. `--keep-previous` also
+    points `<link>.previous` at the outgoing release. Nothing is deleted.
+  - `--record-only` records a switch performed elsewhere (PostgreSQL schema or
+    database rename); FROM and TO are names.
+  - Refuses (exit 18) a missing or empty target, a target already current, a
+    target resolving outside the allowed `--root`s (default: the link's
+    directory), a link that moved since `--from`, a link that is not a
+    symlink, and top-level/home link paths.
+  - Dry-run by default and writes nothing; `--yes` re-plans and writes an
+    fsynced record to `runtime/release-logs/` (schema
+    `scitex-storage.release-log/v1`) before the flip: who, host, when, both
+    sides with entries, bytes and a stat-only listing fingerprint, the reason,
+    and the rollback command. Refusals under `--yes` are recorded too.
+  - `release rollback` swaps back to the release before the newest applied
+    change; `release list` shows the records. Python API:
+    `plan_release_swap`, `plan_release_rollback`, `apply_release_swap`,
+    `list_releases`, `ReleaseSwapPlan`, `ReleaseRefusedError`.
+
+## [0.10.0] - 2026-12-13
+
+- **New `docker reclaim` verb: audited reclaim of disposable Docker state.**
+  CI jobs and test fixtures leave build cache, dangling images and anonymous
+  volumes behind (measured 2026-12-13 on one host: 50 GB build cache, 5
+  dangling images of ~3.9 GB, 59 anonymous dangling volumes of ~5 GB).
+  `purge` cannot touch them because the daemon owns their metadata.
+  - Build cache: idle records last used at least `--older-than-hours` ago
+    (default 24), pruned by the daemon with `docker builder prune --filter
+    until=`. Records shared with image layers are counted but not estimated.
+  - Images: dangling, that old, and referenced by no container in any state;
+    `docker image rm` without `--force`.
+  - Volumes: dangling, labelled `com.docker.volume.anonymous`, that old;
+    `docker volume rm`. Named volumes are listed, never removed.
+  - Dry-run by default; `--yes` re-plans, removes only objects present in
+    both plans, writes an fsynced audit record to `runtime/docker-reclaim-logs/`
+    before the first removal, and records free space before and after, per
+    kind, on every filesystem holding Docker data: the Docker root and, when
+    the daemon uses the containerd image store, `/var/lib/containerd` (where
+    images and build cache then live; on the measured host that is the root
+    filesystem while the Docker root is on `/scratch`). Exit 18 = refused, 19 = partial. `--kind` restricts
+    the run. Supersedes the unmerged `docker-volumes prune` proposal (#194).
+
+## [0.9.0] - 2026-12-06
+
+- **Fix: `snapshot create` stored no files from an overlayfs source and
+  reported success.** restic's `--one-file-system` compares each entry's
+  `st_dev` with the source root's. On overlayfs whose layers sit on different
+  filesystems (`xino` off), directories report the overlay's `st_dev` and
+  regular files the layer's, so restic skipped every file silently and exited
+  0. Measured on a host whose root is overlayfs: a snapshot of
+  `/opt/scitex/data/users` held 31,266 directories and 0 of 133,988 files.
+  - Scoping now comes from `/proc/self/mountinfo`: every mount point strictly
+    below a source is passed to restic as an explicit `--exclude`, always.
+  - `--one-file-system` is kept as a second guard unless a source is stacked
+    (an entry outside those mounts has another `st_dev` than the source root).
+    The flag is per restic run, so a stacked source turns it off for that run;
+    the mount excludes still bound every source. The plan reports
+    `stacked_sources` and `mount_excludes`.
+  - The live file count (`count_tree`, the plan's empty/shrunken checks) uses
+    the same scoping and counts regular files only, as restic's `type: file`.
+  - Nested sources (one inside another) are refused.
+- **`create` fails loudly when a snapshot lacks files.**
+  - Exit 43 and a failed `create` stage when restic exits 3 **or** reports any
+    `error` line (unreadable or skipped item), even with exit 0; the first
+    items are kept in the status file (`errors`).
+  - New coverage check after every backup: the written snapshot is listed
+    with `restic --no-lock ls --json --long --recursive ID` (unfiltered; no
+    restore) and its regular files and bytes per source are compared with a
+    live stat-only count taken before and after the run. A shortfall beyond
+    `max(--coverage-tolerance x live, 10 files / 64 MiB)` (default tolerance
+    0.005) exits **44**, records a failed `create` stage (so the alarm goes
+    CRITICAL) and does not advance `last_success_at`. Per-source numbers are
+    stored under `stages.create.coverage`; `snapshot status` prints the last
+    `create` verdict.
+- **New verb `snapshot count [PATH...] [--snapshot ID] [--compare-live]`.**
+  Answers "does this snapshot contain X" with files, bytes and directories
+  per path from `restic ls`, without a restore. `--compare-live` judges each
+  path against the live tree as `create` does. Reading verb: works with
+  `--no-lock`. Exit 44 when a path is absent or short.
+- Python API: `walk_source`, `SourceCount`, `snapshot_counts`,
+  `coverage_report`, `CoverageError`, `DEFAULT_COVERAGE_TOLERANCE`.
+- Tests mount real tmpfs and a split-layer overlayfs (root or `sudo -n`); the
+  CI snapshot job sets `SCITEX_STORAGE_TESTS_REQUIRE_MOUNTS=1`.
+
+## [0.8.2] - 2026-12-05
+
+- **New `snapshot --no-lock`: read a repository without restic's lock
+  files.** Verifying an offsite copy with least privilege means a key that
+  can only read (read-only sftp, `sftp-server -R`), and restic's restore and
+  check refuse such a repository because they write a lock file. `--no-lock`
+  is a group option for the reading verbs (`restore-test`, `restore`,
+  `validate`, `status`); `init`, `create`, `copy` and `prune` refuse it.
+  - `Repo(no_lock=True)` in the Python API; one helper, `restic_command`,
+    now builds every restic argv (it adds restic's `--no-lock` and drops the
+    `--retry-lock` pair, which restic refuses alongside it).
+
+## [0.8.1] - 2026-12-04
+
+- **Fix: a `unit` failure in the snapshot status file stayed for ever.**
+  Only `mark-failed` (systemd `OnFailure=`) wrote the `unit` stage, so a later
+  good run left `unit: ok:false` and `last_error` pointing at an old failure.
+  The alarm hid it by comparing times, which also let a manual `create` hide
+  a broken timer.
+  - New verb `snapshot mark-succeeded --detail TEXT [--stage unit]`, meant
+    as the unit's last `ExecStart=`; every finished run now leaves a truthful
+    `unit` verdict.
+  - Every stage verdict records `via`: `systemd` (systemd's `INVOCATION_ID`
+    is set) or `cli` (a run by hand).
+  - Alarm: a `unit` failure is cleared by `mark-succeeded` or a later
+    successful `create` run by systemd; a manual `create` no longer clears it
+    (the reason says so). Verdicts without `via` (older files) count as
+    scheduled, as before.
+
+## [0.8.0] - 2026-12-04
+
+- **New verb `worktree reclaim [REPO ...]`: remove finished linked git
+  worktrees, gated, rescued and audited.** On 2026-12-04 a cleanup of agent
+  worktrees on a compute host freed 43 GB through an ad-hoc script, because
+  no verb covered it. Dry-run by default; `--yes` acts; `--json`.
+  - Candidates: linked worktrees under `--under` (default
+    `<repo>/.worktrees/`) matching `--match`; never the main worktree or the
+    one holding the cwd; `--protect`/`--protect-file`/config `protect:` keep a
+    worktree and everything nested in it.
+  - Gates, all required and re-checked right before each removal: clean
+    status; no commit outside `--remote` (or the branch's PR is merged); no
+    process using it (the `purge` holder scan); no open PR (unknown PR state
+    refuses the repo unless `--no-pr-check`); idle for `--min-idle` (default
+    2h, measured from the last commit and the gitdir `logs/HEAD`/`HEAD`, never
+    the index, which `git status` rewrites); not locked; no nested worktree or
+    repository. Nested worktrees go first, so an emptied parent follows in the
+    same run.
+  - Ignored files, which `git worktree remove` deletes silently, are listed;
+    those matching `--rescue` (default `GITIGNORED/**`, or config `rescue:`)
+    are copied into the audit dir first, symlinks as symlinks. The rest are
+    reported as lost.
+  - `git worktree remove` without `--force`, then `git worktree prune`;
+    branches are never deleted. Audit under
+    `runtime/worktree-reclaim-logs/<run>/`: fsynced `records.jsonl` (intent
+    before acting, then outcome), `run.json` with df before/after, `rescued/`.
+  - Python API: `plan_worktree_reclaim`, `apply_worktree_reclaim`,
+    `WorktreeReclaimOptions`; PR state can be supplied with `pr_lookup`.
+
+## [0.7.4] - 2026-12-04
+
+- **`snapshot restore-test` fails loudly instead of hanging.** On
+  2026-12-04 a prod `restic restore` of one directory sat for 3 h with every
+  thread waiting, so the test never reported and the alarm stayed quiet.
+  Restores now run under a watchdog: under 1 MiB read+written within
+  `--stall-minutes` (default 10), or past the wall-clock timeout (default
+  4 h, or `--timeout`), kills restic and records the restore test as FAILED
+  with the reason, which `alarm --snapshot-status` turns into CRITICAL.
+  Each sampled-file `restic dump` is bounded at 900 s.
+
+## [0.7.3] - 2026-12-04
+
+- **`snapshot restore-test` runs in bounded memory and minutes on large
+  repositories.** On a prod repository with 983,709 files it held 8.6 GB
+  (every node of `restic ls` in a list) and restored a random sample through
+  one long `--include-file` for over an hour. Now:
+  - one streaming pass keeps a reservoir sample and per-tenant file counts;
+  - the tenant restored whole is picked among tenants with at most
+    `max_tenant_files` files (default 20,000), and is listed alone;
+  - sampled files are fetched one by one with `restic dump`.
+
+## [0.7.2] - 2026-12-04
+
+- **`reclaim` keeps sparse files sparse across filesystems.** The
+  cross-filesystem branch used `shutil.move`, which copies byte by byte, so
+  sparse files landed fully allocated. On 2026-12-04 a reclaim from
+  scitex-compute-04 `/` to `/scratch` freed 31 GiB on `/` but wrote
+  610 GiB to `/scratch` (64 GiB sparse capacity fixtures) and filled it to
+  100%. Now it copies with `cp -a --sparse=always`, checks that the copy has
+  the same entry count and apparent bytes as the source, and only then removes
+  the source.
+- **`reclaim` refuses the whole run up front** when the destination cannot
+  hold every cross-filesystem entry at its apparent size. Previously only one
+  entry at a time was checked, so a run could fill a disk one admissible entry
+  at a time.
+- **The reclaim manifest is written after every move**, so a run that stops
+  partway can still be undone with `reclaim-restore`. Before, a stopped run
+  left archived trees with no record.
+
+## [0.7.1] - 2026-12-04
+
+- **`alarm --flag-percent`** sets the percent-used WARN line (default 85,
+  space and inodes). The GiB floors still decide on volumes of 1 TiB or more.
+- First published release of the `snapshot` verbs. **0.7.0 was tagged but not
+  published** (no PyPI upload, no GitHub release; the tag stays as it is). Its release integration job failed because a repeat-suppression
+  test inherited the runner's own `/` usage (86%, over the 85% rule), so an
+  "ok" run read as WARN. The test now pins `--flag-percent 100` for its OK
+  runs.
+
+## [0.7.0] - 2026-12-04
+
+- **New `snapshot` verb group: generational, encrypted, incremental backups
+  (restic).** `snapshot init|create|copy|prune|validate|restore-test|restore|
+  status|mark-failed`. Writes (and the restore test) preview by default (`--yes` applies,
+  `--dry-run` wins). `create` refuses before any byte moves when a source is
+  missing or empty, holds fewer files than `--min-file-ratio` (0.5) of the
+  previous snapshot, or the repository is not on `--require-mount`. `prune`
+  plans with `forget --dry-run` and refuses removing the newest snapshot or
+  keeping fewer than `--min-keep`. `restore-test` restores a random tenant
+  directory plus a sample, compares sha256 with unchanged live files and runs
+  `git fsck` on restored repositories, then removes only its own marked scratch
+  directory. `restore` never writes into a non-empty target. The password is
+  only ever a file (`RESTIC_PASSWORD_FILE`). Each stage records a verdict in a
+  world-readable status file. Exit codes 40-43.
+- **`alarm --snapshot-status FILE`** (repeatable) judges that status file as a
+  dead-man's switch: missing or never-succeeded is CRITICAL, no successful
+  snapshot within `--snapshot-max-age-hours` (26) is WARN and twice that
+  CRITICAL, any failed stage is CRITICAL, a stale second copy or restore test
+  (`--restore-test-max-age-days`, 8) is WARN. Rows reuse the per-filesystem
+  memory, repeat window and recovery mail.
+
 ## [0.6.21] - 2026-11-27
 
 - **New `tier` verb: keep a hot volume below a fill level.** `scitex-storage

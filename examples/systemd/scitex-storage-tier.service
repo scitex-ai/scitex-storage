@@ -20,11 +20,15 @@ EnvironmentFile=%h/.scitex/scitex-storage/tier.env
 # 1. Free the space of EARLIER runs: delete expired restorable staging, but
 #    only where the remote copy re-hashes to the recorded digest right now.
 #    The leading "-" lets step 2 run even if this pass reports an error.
-ExecStart=-%h/.venv-new/bin/scitex-storage sweep-restorable --verify-remote --yes --json $SCITEX_STORAGE_TIER_SWEEP_ARGS
+#    `job run` records each step's outcome (usage errors included) in
+#    ~/.scitex/scitex-storage/runtime/jobs/tier.json; point the alarm at it
+#    (`--job-status`) so a failing step pages as CRITICAL instead of failing
+#    silently every night.
+ExecStart=-%h/.venv-new/bin/scitex-storage job run --job tier --step sweep -- sweep-restorable --verify-remote --yes --json $SCITEX_STORAGE_TIER_SWEEP_ARGS
 # 2. Tier the coldest units until the projected usage reaches the target.
 #    $SCITEX_STORAGE_TIER_ARGS is unbraced on purpose: systemd splits it on
 #    whitespace into separate arguments.
-ExecStart=%h/.venv-new/bin/scitex-storage tier $SCITEX_STORAGE_TIER_ARGS --yes --json
+ExecStart=%h/.venv-new/bin/scitex-storage job run --job tier --step tier -- tier $SCITEX_STORAGE_TIER_ARGS --yes --json
 StandardOutput=append:%h/.scitex/scitex-storage/logs/tier.log
 StandardError=append:%h/.scitex/scitex-storage/logs/tier.log
 # Transfers of large units take hours; each unit is verified before its

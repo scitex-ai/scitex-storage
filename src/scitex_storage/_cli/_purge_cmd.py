@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""``scitex-storage purge`` -- audited deletion of a tree with no copy to keep.
+"""``scitex-storage purge`` -- audited deletion of a tree or file with no copy to keep.
 
 The CLI over :mod:`.._transfer._purge`. Dry-run by default: the plan walks the
 tree and inspects mounts and processes, and deletes nothing. ``--yes`` plans
@@ -26,7 +26,7 @@ EXIT_REFUSED = 18
 @click.command(
     "purge",
     **spec_command_kwargs(
-        summary="Delete a disposable local tree, guarded and audited.",
+        summary="Delete a disposable local tree or file, guarded and audited.",
         description=(
             "For data that needs no copy (a leftover from a finished migration, "
             "a stale cache). Refuses `/`, top-level paths, mount points, symlinks "
@@ -37,6 +37,11 @@ EXIT_REFUSED = 18
             "is required. With --yes it plans again, writes an fsynced audit "
             "record under ~/.scitex/scitex-storage/runtime/purge-logs/ before the "
             "first unlink, deletes, and records free space before and after. "
+            "PATH may be a directory (removed recursively) or a regular file "
+            "(unlinked; the audit records type, size and inode). "
+            "--with-sidecars also removes an SQLite database's <db>-wal and "
+            "<db>-shm when they are regular files nobody holds; by default only "
+            "the named file goes. "
             "Nothing is staged and nothing can be restored. Defaults to a dry-run.",
         ),
         examples=(
@@ -59,6 +64,11 @@ EXIT_REFUSED = 18
     "--reason", required=True, help="Why this tree is disposable (kept in the audit)."
 )
 @click.option(
+    "--with-sidecars",
+    is_flag=True,
+    help="For a file: also remove SQLite <PATH>-wal and <PATH>-shm.",
+)
+@click.option(
     "--dry-run",
     is_flag=True,
     help="Preview only (explicit spelling of the default; wins over --yes).",
@@ -69,13 +79,14 @@ def purge_cmd(
     path: str,
     confirm: str,
     reason: str,
+    with_sidecars: bool,
     dry_run: bool,
     confirmed: bool,
     as_json: bool,
 ) -> None:
     from .._transfer._purge import PurgeRefusedError, apply_purge, plan_purge
 
-    plan = plan_purge(path, reason=reason, confirm=confirm)
+    plan = plan_purge(path, reason=reason, confirm=confirm, with_sidecars=with_sidecars)
     audit = None
     refused = None
     if confirmed and not dry_run:
@@ -102,7 +113,7 @@ def _format(p: dict) -> str:
     gib = 1024**3
     lines = [
         "scitex-storage purge",
-        f"  path:      {p['path']}",
+        f"  path:      {p['path']}  ({p['kind'] or 'unknown'})",
         f"  reason:    {p['reason']}",
         f"  entries:   {p['entries']:,}  ({p['allocated_bytes'] / gib:.1f} GiB allocated, "
         f"{p['apparent_bytes'] / gib:.1f} GiB apparent)",
@@ -113,6 +124,8 @@ def _format(p: dict) -> str:
             else ""
         ),
     ]
+    if p["sidecars"]:
+        lines.append(f"  sidecars:  {', '.join(p['sidecars'])}")
     if p["refused"]:
         lines.append(f"  REFUSED: {p['refused']}")
     elif not p["applied"]:
