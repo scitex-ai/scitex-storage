@@ -67,14 +67,27 @@ def timers_group() -> None:
     "--executable", default=None, help="scitex-storage to run (default: this one)."
 )
 @click.option(
+    "--dry-run", is_flag=True, help="Preview only (the default; wins over --yes)."
+)
+@click.option(
     "--yes", "-y", "confirmed", is_flag=True, help="Write and enable the units."
 )
 @click.option("--json", "as_json", is_flag=True, help="Emit JSON instead of text.")
 def timers_install_cmd(
-    job, name, args_text, every, scope, env_file, executable, confirmed, as_json
+    job,
+    name,
+    args_text,
+    every,
+    scope,
+    env_file,
+    executable,
+    dry_run,
+    confirmed,
+    as_json,
 ):
     from .._timers import apply_timer, plan_timer
 
+    confirmed = confirmed and not dry_run
     plan = plan_timer(
         job,
         name=name,
@@ -115,10 +128,11 @@ def timers_install_cmd(
 
 
 @timers_group.command(
-    "list", **spec_command_kwargs(
+    "list",
+    **spec_command_kwargs(
         summary="List timers written by `timers install`.",
         examples=(("sudo {prog} timers list --scope system", "managed system timers"),),
-    )
+    ),
 )
 @click.option(
     "--scope", type=click.Choice(["user", "system"]), default="user", show_default=True
@@ -136,20 +150,29 @@ def timers_list_cmd(scope, as_json):
 
 
 @timers_group.command(
-    "remove", **spec_command_kwargs(
+    "remove",
+    **spec_command_kwargs(
         summary="Disable and delete one managed timer.",
-        examples=(("sudo {prog} timers remove runners-prune --scope system --yes", "remove one pair"),),
-    )
+        examples=(
+            (
+                "sudo {prog} timers remove runners-prune --scope system --yes",
+                "remove one pair",
+            ),
+        ),
+    ),
 )
 @click.argument("name")
 @click.option(
     "--scope", type=click.Choice(["user", "system"]), default="user", show_default=True
 )
+@click.option(
+    "--dry-run", is_flag=True, help="Preview only (the default; wins over --yes)."
+)
 @click.option("--yes", "-y", "confirmed", is_flag=True, help="Actually remove.")
-def timers_remove_cmd(name, scope, confirmed):
+def timers_remove_cmd(name, scope, dry_run, confirmed):
     from .._timers import remove_timer
 
-    if not confirmed:
+    if dry_run or not confirmed:
         click.echo(
             f"would disable and delete scitex-storage-{name}.{{timer,service}} ({scope}); pass --yes"
         )
