@@ -69,9 +69,7 @@ database; an unconfigured profile fails the rail, it never reroutes.
 
 from __future__ import annotations
 
-import hashlib
 import json
-import os
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -80,7 +78,6 @@ import click
 
 from .._alarm import (
     DEFAULT_REPEAT_AFTER_S,
-    UNKNOWN,
     Rail,
     Thresholds,
     check_email_rail,
@@ -91,6 +88,7 @@ from .._alarm import (
     notify_if_needed,
     operator_dm_notifier,
 )
+from .._alarm._job_status import DEFAULT_JOB_MAX_AGE_HOURS, read_job_rows
 from .._alarm._snapshot_status import (
     DEFAULT_MAX_AGE_HOURS,
     DEFAULT_RESTORE_TEST_MAX_AGE_DAYS,
@@ -98,6 +96,14 @@ from .._alarm._snapshot_status import (
     with_rows,
 )
 from .._fleet_status import gather_fleet_snapshot
+from ._alarm_state import (  # noqa: F401 -- re-exported for callers and tests
+    _default_state_path,
+    next_unknown_streak,
+    read_memory,
+    read_previous_level,
+    read_unknown_streak,
+    write_level,
+)
 from ._compat import spec_command_kwargs
 
 #: Exit code for "alarm needed, transport refused". See the module docstring.
@@ -105,25 +111,6 @@ EXIT_PUSH_REFUSED = 30
 
 #: Rail names ``--notify`` accepts, in no particular order.
 RAIL_NAMES = ("cards", "email")
-
-
-def _default_state_path(paths: tuple[str, ...] | list[str] | None = None) -> Path:
-    """Where the previous alarm level is remembered.
-
-    Resolved fresh on every call rather than as a module constant so a test
-    can sandbox it via ``$HOME`` -- the same reason
-    ``_fleet_status_cmd._default_output`` does it that way.
-
-    With explicit ``paths`` the file name carries a digest of the sorted
-    path set. Sharing one file between two differently-scoped alarms would
-    let each overwrite the other's level, and then a transition seen by one
-    reads as "unchanged" to the other -- a silenced alarm.
-    """
-    root = Path("~/.scitex/scitex-storage/runtime").expanduser()
-    if not paths:
-        return root / "alarm-state.json"
-    key = "\n".join(sorted(os.path.abspath(os.path.expanduser(p)) for p in paths))
-    return root / f"alarm-state-{hashlib.sha256(key.encode()).hexdigest()[:12]}.json"
 
 
 def parse_rails(spec: str) -> list[str]:
@@ -178,96 +165,6 @@ def check_rails(names: list[str], email_profile: str | None = None) -> dict:
         elif n == "email":
             out[n] = check_email_rail(email_profile)
     return out
-
-
-def read_previous_level(path: Path) -> str | None:
-    """The level recorded by the last run, or ``None`` if unknown.
-
-    Every failure mode -- absent file, unreadable file, malformed JSON,
-    missing key -- collapses to ``None``, and that is deliberate: they all
-    mean "we do not know what we last said". They must NOT mean "the same
-    as now", which is what returning the current level would imply and
-    which would silence a fresh process standing in front of a full disk.
-    """
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    level = data.get("level") if isinstance(data, dict) else None
-    return level if isinstance(level, str) else None
-
-
-def read_unknown_streak(path: Path) -> int:
-    """Consecutive UNKNOWN gathers recorded so far, or 0 if unknown.
-
-    Zero on every failure mode, matching :func:`read_previous_level`: a lost
-    counter restarts the count rather than inventing history. That delays a
-    sustained-blindness page by at most the streak length; claiming a streak
-    we cannot substantiate would be worse than being slightly late.
-    """
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return 0
-    streak = data.get("unknown_streak") if isinstance(data, dict) else None
-    return streak if isinstance(streak, int) and streak >= 0 else 0
-
-
-def read_memory(path: Path) -> dict:
-    """Per-filesystem memory (``announced`` / ``sent_at``), or ``{}``.
-
-    Empty on every failure mode, and on a state file written before this
-    field existed: an empty memory re-announces whatever is alarming now,
-    once -- the loud direction, as for :func:`read_previous_level`.
-    """
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    memory = data.get("filesystems") if isinstance(data, dict) else None
-    return memory if isinstance(memory, dict) else {}
-
-
-def next_unknown_streak(previous_streak: int, current_level: str) -> int:
-    """Advance the blindness counter. Pure, so the caller can test it.
-
-    Counts consecutive UNKNOWN gathers INCLUDING the current one, and resets
-    to zero the moment anything is measured. The reset is the important half:
-    a streak that survived a successful gather would eventually fire a
-    blindness page about a filesystem we can currently read.
-    """
-    return previous_streak + 1 if current_level == UNKNOWN else 0
-
-
-def write_level(
-    path: Path,
-    level: str,
-    generated_at: str,
-    unknown_streak: int = 0,
-    memory: dict | None = None,
-) -> None:
-    """Record the level for the next run. Atomic: a reader never sees half.
-
-    Temp + rename, matching ``_observe._atomic_write``. A half-written
-    state file would be unparseable, which reads as ``None``, which makes
-    the next run re-announce an alarm the reader already has -- recoverable,
-    but noisy, and avoidable for the cost of a rename.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(
-        json.dumps(
-            {
-                "level": level,
-                "generated_at": generated_at,
-                "unknown_streak": unknown_streak,
-                "filesystems": memory or {},
-            },
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
-    tmp.replace(path)
 
 
 @click.command(
@@ -394,6 +291,22 @@ def write_level(
     help="Age of the last passed restore test that raises WARN.",
 )
 @click.option(
+    "--job-status",
+    "job_statuses",
+    multiple=True,
+    type=click.Path(dir_okay=False),
+    help="A job status file written by `job run` (repeatable). A failed step "
+    "is CRITICAL; no run within --job-max-age-hours is WARN, twice that "
+    "CRITICAL; a missing file is WARN.",
+)
+@click.option(
+    "--job-max-age-hours",
+    type=click.FloatRange(min=0, min_open=True),
+    default=DEFAULT_JOB_MAX_AGE_HOURS,
+    show_default=True,
+    help="Age of the newest recorded job step that raises WARN (2x: CRITICAL).",
+)
+@click.option(
     "--check-notify",
     is_flag=True,
     help="Validate the selected rails WITHOUT sending, then exit (30 if a rail fails).",
@@ -412,6 +325,8 @@ def alarm_cmd(
     snapshot_statuses: tuple[str, ...],
     snapshot_max_age_hours: float,
     restore_test_max_age_days: float,
+    job_statuses: tuple[str, ...],
+    job_max_age_hours: float,
     check_notify: bool,
 ) -> None:
     rail_names = parse_rails(notify_spec)
@@ -447,7 +362,8 @@ def alarm_cmd(
             snapshot_statuses,
             max_age_hours=snapshot_max_age_hours,
             restore_test_max_age_days=restore_test_max_age_days,
-        ),
+        )
+        + read_job_rows(job_statuses, max_age_hours=job_max_age_hours),
     )
     state_path = Path(state).expanduser() if state else _default_state_path(paths)
     previous = read_previous_level(state_path)

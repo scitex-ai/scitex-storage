@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import sys
 import time
@@ -27,28 +26,11 @@ from .._transfer._tier import (
     plan_tier,
 )
 from ._compat import spec_command_kwargs
+from ._size import SizeType  # re-exported: shared by every verb
 
 #: Some unit failed (its source is intact or staged, and it has no pointer).
 #: Outside every other verb's range: 10-19 are verdicts, 20 is verb-unavailable.
 EXIT_TIER_FAILURES = 21
-
-_SIZE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([KMGTP]?)(?:I?B)?\s*$", re.IGNORECASE)
-_POWERS = {"": 0, "K": 1, "M": 2, "G": 3, "T": 4, "P": 5}
-
-
-class SizeType(click.ParamType):
-    """A byte size: ``500M``, ``1.5G``, ``2TiB`` or plain bytes (binary units)."""
-
-    name = "size"
-
-    def convert(self, value, param, ctx):
-        if isinstance(value, int):
-            return value
-        match = _SIZE.match(str(value))
-        if not match:
-            self.fail(f"{value!r} is not a size like 500M, 1.5G or 2TiB", param, ctx)
-        number, unit = match.groups()
-        return int(float(number) * (1 << (10 * _POWERS[unit.upper()])))
 
 
 def _plan_text(plan, applied: bool) -> list[str]:

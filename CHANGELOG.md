@@ -7,6 +7,25 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-17
+
+- **Fix: `sweep-restorable --max-bytes` rejected size suffixes.** `tier`
+  accepted `2TiB` while `sweep-restorable` accepted only plain integers, so
+  the nightly tier unit's sweep step failed with "not a valid integer range"
+  on scitex-nas-03 for 20 nights in a row and expired staging was never freed.
+  Both verbs now share one size type (`500M`, `1.5G`, `4TiB`, plain bytes).
+- **`sweep-restorable --yes` exits 22 when a deletion errors**, so a timer can
+  tell a failed pass from a clean one (it used to exit 0 regardless).
+- **New `job run`: a scheduled step that fails now pages.** `scitex-storage job
+  run --job NAME --step STEP -- VERB ARGS...` runs the verb in-process and
+  records its outcome -- usage errors included, which a verb cannot report
+  about itself -- in `~/.scitex/scitex-storage/runtime/jobs/NAME.json`,
+  passing the verb's exit code through.
+- **`alarm --job-status FILE`** judges that file as `--snapshot-status` judges a
+  backup: a failed step is CRITICAL, no run within `--job-max-age-hours`
+  (default 26) is WARN and twice that CRITICAL, a missing file is WARN. The
+  example tier unit now wraps both steps in `job run`.
+
 ## [0.11.0] - 2026-12-14
 
 - **Fix: `purge` of a regular file failed and removed nothing.** `apply_purge`
