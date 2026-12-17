@@ -400,7 +400,10 @@ def test_apply_audits_a_file_with_type_size_and_inode(db, proc, home):
     # Assert
     record = json.loads(Path(audit["audit_log"]).read_text())
     assert (record["status"], record["type"], record["size"], record["inode"]) == (
-        "purged", "file", 8_192, inode,
+        "purged",
+        "file",
+        8_192,
+        inode,
     )
 
 
@@ -461,6 +464,50 @@ def test_apply_audits_a_tree_as_type_directory(tree, proc, home):
     audit = apply_purge(plan, proc=proc)
     # Assert
     assert audit["type"] == "directory"
+
+
+def _sleeper_in(directory):
+    """A real child process whose cwd is ``directory``."""
+    return subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"], cwd=directory
+    )
+
+
+def test_cwd_identity_matches_an_ancestor_directory(tmp_path):
+    # Arrange: identity (device, inode) up the chain, which is what catches a
+    # containerised process whose cwd path never string-matches the host path
+    inside = tmp_path / "wt" / "deep"
+    inside.mkdir(parents=True)
+    child = _sleeper_in(inside)
+    try:
+        # Act
+        hit = _purge._cwd_inside_by_identity(
+            Path(f"/proc/{child.pid}/cwd"), _purge._dir_identity(tmp_path / "wt")
+        )
+    finally:
+        child.kill()
+        child.wait()
+    # Assert
+    assert hit is True
+
+
+def test_cwd_identity_rejects_an_unrelated_directory(tmp_path):
+    # Arrange
+    inside = tmp_path / "wt" / "deep"
+    inside.mkdir(parents=True)
+    stranger = tmp_path / "other"
+    stranger.mkdir()
+    child = _sleeper_in(inside)
+    try:
+        # Act
+        hit = _purge._cwd_inside_by_identity(
+            Path(f"/proc/{child.pid}/cwd"), _purge._dir_identity(stranger)
+        )
+    finally:
+        child.kill()
+        child.wait()
+    # Assert
+    assert hit is False
 
 
 # EOF

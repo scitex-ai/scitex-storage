@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-
 from scitex_storage._timers import MARKER, apply_timer, list_timers, plan_timer
 
 
@@ -26,7 +25,8 @@ def test_plan_renders_exec_with_verb_args_yes_and_json(tmp_path):
     )
     # Assert
     assert exec_line == (
-        "ExecStart=/opt/venv/bin/scitex-storage runners prune /scratch/runners "
+        "ExecStart=/opt/venv/bin/scitex-storage job run --job runners-prune "
+        "--step runners-prune -- runners prune /scratch/runners "
         "--idle-days 2 --yes --json"
     )
 

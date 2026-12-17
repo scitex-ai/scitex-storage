@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Run a maintenance policy once: measure the level, run the due rules.
+
+Each rule delegates to the verb that owns its guards and audit:
+
+* ``expire``           -> :mod:`._expire` (purge's audited deletion)
+* ``worktree-reclaim`` -> ``worktree reclaim REPO... --min-idle X --strict-holders``
+* ``docker-reclaim``   -> ``docker reclaim --kind K --older-than-hours H``
+* ``images-prune``     -> ``images prune DIR --keep N``
+* ``runners-prune``    -> ``runners prune ROOT... --idle-days N``
+
+Verbs run in-process through the same invoker as ``job run``, so a usage
+error in a policy is reported per rule instead of aborting the others. Every
+rule's outcome is recorded as one step of the ``maintain`` job, which
+``alarm --job-status`` turns into CRITICAL when a rule fails.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import glob
+import io
+import os
+import shutil
+import time
+
+from .._alarm._job_status import default_job_status_path, record_job_step
+from ._containers import run_stale_containers
+from ._expire import run_expire
+from ._policy import Policy, Rule
+
+OK, WARN, CRITICAL = "ok", "warn", "critical"
+_RANK = {OK: 0, WARN: 1, CRITICAL: 2}
+_WHEN_RANK = {"always": 0, "warn": 1, "critical": 2}
+#: Exit codes meaning "ran, some candidates refused" rather than failure: 18 is
+#: the verbs' refused verdict (a repo whose PR state is unknown, a daemon
+#: refusing a prune). Anything else marks the rule failed.
+_OK_EXITS = {"worktree-reclaim": (0, 18), "docker-reclaim": (0, 18)}
+
+
+def measure(policy: Policy) -> tuple[str, list[dict]]:
+    """Worst level over the watched filesystems that exist."""
+    rows, worst = [], OK
+    for path in policy.watch:
+        if not os.path.exists(path):
+            continue
+        usage = shutil.disk_usage(path)
+        free_pct = 100.0 * usage.free / usage.total if usage.total else 0.0
+        if free_pct <= policy.critical_free_percent:
+            level = CRITICAL
+        elif free_pct <= policy.warn_free_percent:
+            level = WARN
+        else:
+            level = OK
+        rows.append({"path": path, "free_percent": round(free_pct, 1), "level": level})
+        if _RANK[level] > _RANK[worst]:
+            worst = level
+    return worst, rows
+
+
+def due(rule: Rule, level: str) -> bool:
+    return _WHEN_RANK[rule.when] <= _RANK[level]
+
+
+def _expand_all(patterns) -> list[str]:
+    out: list[str] = []
+    for pattern in patterns or []:
+        hits = sorted(glob.glob(os.path.expandvars(os.path.expanduser(pattern))))
+        out += [h for h in hits if os.path.isdir(h) and not os.path.islink(h)]
+    return out
+
+
+def verb_argvs(rule: Rule, apply: bool) -> list[list[str]]:
+    """The CLI invocations a delegating rule stands for."""
+    o, yes = rule.options, (["--yes"] if apply else [])
+    if rule.kind == "worktree-reclaim":
+        repos = [r for r in _expand_all(o.get("repos")) if os.path.isdir(f"{r}/.git")]
+        if not repos:
+            return []
+        return [
+            [
+                "worktree",
+                "reclaim",
+                *repos,
+                "--min-idle",
+                str(o.get("min_idle", "24h")),
+                *(["--no-pr-check"] if o.get("no_pr_check") else []),
+                "--json",
+                *yes,
+            ]
+        ]
+    if rule.kind == "docker-reclaim":
+        if not shutil.which("docker"):
+            return []
+        hours = str(o.get("older_than_hours", 24))
+        return [
+            [
+                "docker",
+                "reclaim",
+                "--kind",
+                kind,
+                "--older-than-hours",
+                hours,
+                "--reason",
+                f"maintain rule {rule.name}",
+                "--json",
+                *yes,
+            ]
+            for kind in o.get("kinds", ["build-cache"])
+        ]
+    if rule.kind == "images-prune":
+        keep = str(o.get("keep", 3))
+        apply_flag = ["--apply"] if apply else []
+        return [
+            ["images", "prune", d, "--keep", keep, "--json", *apply_flag]
+            for d in _expand_all(o.get("dirs"))
+        ]
+    if rule.kind == "runners-prune":
+        roots = _expand_all(o.get("roots"))
+        if not roots:
+            return []
+        return [
+            [
+                "runners",
+                "prune",
+                *roots,
+                "--idle-days",
+                str(o.get("idle_days", 2)),
+                "--json",
+                *yes,
+            ]
+        ]
+    raise ValueError(f"rule {rule.name}: {rule.kind} is not a delegating rule")
+
+
+def run_policy(
+    policy: Policy,
+    *,
+    apply: bool,
+    level: str | None = None,
+    kinds: list[str] | None = None,
+    record: bool = True,
+    job: str = "maintain",
+) -> dict:
+    """Run every due rule once. ``level`` overrides the measured level."""
+    from .._cli import main
+    from .._cli._job_cmd import _invoke  # the CLI owns the in-process invoker
+
+    measured, rows = measure(policy)
+    level = level or measured
+    report = {
+        "policy": policy.source,
+        "level": level,
+        "measured_level": measured,
+        "filesystems": rows,
+        "applied": apply,
+        "rules": [],
+    }
+    status = default_job_status_path(job)
+    for rule in policy.rules:
+        if kinds and rule.kind not in kinds:
+            continue
+        entry = {"name": rule.name, "kind": rule.kind, "when": rule.when}
+        if not due(rule, level):
+            entry["ran"] = False
+            report["rules"].append(entry)
+            continue
+        started = time.monotonic()
+        ok, detail = True, "ok"
+        try:
+            if rule.kind == "stale-containers":
+                entry["result"] = run_stale_containers(rule, apply=apply)
+                if entry["result"]["errors"]:
+                    ok, detail = False, "some containers could not be removed"
+            elif rule.kind == "expire":
+                entry["result"] = run_expire(rule, apply=apply)
+            else:
+                calls = []
+                for argv in verb_argvs(rule, apply):
+                    buf = io.StringIO()
+                    with contextlib.redirect_stdout(buf):
+                        code, why = _invoke(main, argv)
+                    calls.append(
+                        {
+                            "argv": argv,
+                            "exit": code,
+                            "detail": why,
+                            "output_tail": buf.getvalue()[-2000:],
+                        }
+                    )
+                    if code not in _OK_EXITS.get(rule.kind, (0,)):
+                        ok, detail = False, f"{' '.join(argv[:2])}: {why}"
+                entry["calls"] = calls
+        except Exception as exc:  # noqa: BLE001 -- one rule must not stop the rest
+            ok, detail = False, f"{type(exc).__name__}: {exc}"
+        entry.update(
+            ran=True, ok=ok, detail=detail, seconds=round(time.monotonic() - started, 1)
+        )
+        report["rules"].append(entry)
+        if record and apply:
+            try:
+                record_job_step(status, job, rule.name, ok, detail)
+            except OSError:
+                pass
+    report["filesystems_after"] = measure(policy)[1]
+    return report
+
+
+# EOF

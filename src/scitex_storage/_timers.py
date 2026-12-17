@@ -40,7 +40,12 @@ JOBS: dict[str, tuple[str, ...]] = {
     "sweep-restorable": ("sweep-restorable",),
     "tier": ("tier",),
     "docker-reclaim": ("docker", "reclaim"),
+    "maintenance": ("maintenance", "run"),
+    "placement-validate": ("placement", "validate"),
 }
+
+#: Jobs that only read: no ``--yes`` is appended.
+READ_ONLY_JOBS = {"alarm", "placement-validate"}
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 _EVERY = re.compile(r"^[0-9]+(s|min|h|d)$")
@@ -124,13 +129,19 @@ def plan_timer(
     if scope not in ("user", "system"):
         plan.refusals.append(f"--scope must be user or system, not {scope!r}")
     if env_file is not None and not os.path.isabs(env_file):
-        plan.refusals.append("--env-file must be an absolute path (systemd does not expand ~)")
+        plan.refusals.append(
+            "--env-file must be an absolute path (systemd does not expand ~)"
+        )
     if any("\n" in a for a in args):
         plan.refusals.append("arguments may not contain newlines")
     if not plan.ready:
         return plan
-    words = [plan.executable, *JOBS[job], *plan.args]
-    if job != "alarm":
+    # Every job runs through `job run`, so its outcome (usage errors included)
+    # lands in runtime/jobs/<name>.json for `alarm --job-status`: a timer that
+    # fails every night must page, not fail silently (scitex-nas-03, 20/20).
+    words = [plan.executable, "job", "run", "--job", name, "--step", job, "--"]
+    words += [*JOBS[job], *plan.args]
+    if job not in READ_ONLY_JOBS:
         words.append("--yes")
     words.append("--json")
     log = log_dir() / f"{name}.log"
