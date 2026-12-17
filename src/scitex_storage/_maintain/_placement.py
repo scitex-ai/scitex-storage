@@ -36,6 +36,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from ._containers import fragile_test_dbs
+
 #: Below this an item is not worth a move (applies to every kind).
 MIN_BYTES = 1 << 30
 LEFTOVER_MIN_BYTES = 10 << 30
@@ -106,16 +108,23 @@ def check_placement(
     scratch: str = "/scratch",
     home: str | None = None,
     measure_sizes: bool = True,
+    containers: list[dict] | None = None,
 ) -> dict:
-    """Misplaced disposable bulk and home leftovers. Read-only."""
+    """Misplaced disposable bulk, fragile test databases and home leftovers.
+
+    ``containers`` is a ``docker inspect`` list; ``None`` reads the live
+    daemon. Read-only.
+    """
     home_path = Path(home or Path.home())
     root_dev, scratch_dev = _dev("/"), _dev(scratch)
+    fragile = fragile_test_dbs(containers)
     report = {
         "scratch": scratch,
         "scratch_exists": scratch_dev is not None,
         "misplaced": [],
+        "fragile_test_dbs": fragile,
         "review": [],
-        "level": "ok",
+        "level": "warn" if fragile else "ok",
     }
     if scratch_dev is None or scratch_dev == root_dev:
         report["note"] = (

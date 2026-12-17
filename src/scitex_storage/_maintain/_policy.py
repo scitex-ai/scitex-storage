@@ -38,6 +38,7 @@ KINDS = (
     "docker-reclaim",
     "images-prune",
     "runners-prune",
+    "stale-containers",
 )
 WHEN = ("always", "warn", "critical")
 
@@ -98,6 +99,15 @@ rules:
     when: always
     keep: 3
     dirs: [/scratch/$USER/sac-images/*/*]
+  # Abandoned test database containers: created > 7 days ago, not started in
+  # the last 24 h, and no live process references their published port.
+  # Removed with their volumes after an audit record.
+  - name: stale-test-containers
+    kind: stale-containers
+    when: always
+    older_than_days: 7
+    recent_hours: 24
+    names: ["hubtest-pg-*", "hub-test-pg-*", "clewtest-pg-*", "*-test-pg-*"]
   # CI runner checkouts of idle runners, untouched for 2 days (needs root to
   # see every process: run this rule from a --scope system timer).
   - name: runners

@@ -26,6 +26,7 @@ import shutil
 import time
 
 from .._alarm._job_status import default_job_status_path, record_job_step
+from ._containers import run_stale_containers
 from ._expire import run_expire
 from ._policy import Policy, Rule
 
@@ -167,7 +168,11 @@ def run_policy(
         started = time.monotonic()
         ok, detail = True, "ok"
         try:
-            if rule.kind == "expire":
+            if rule.kind == "stale-containers":
+                entry["result"] = run_stale_containers(rule, apply=apply)
+                if entry["result"]["errors"]:
+                    ok, detail = False, "some containers could not be removed"
+            elif rule.kind == "expire":
                 entry["result"] = run_expire(rule, apply=apply)
             else:
                 calls = []

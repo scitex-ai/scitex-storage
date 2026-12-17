@@ -17,6 +17,7 @@ def test_default_policy_parses_with_every_kind():
         "docker-reclaim",
         "images-prune",
         "runners-prune",
+        "stale-containers",
     }
 
 

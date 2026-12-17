@@ -18,6 +18,14 @@ versions follow [Semantic Versioning](https://semver.org/).
   live database directories (`PG_VERSION`) or key material. Each rule is a
   step of the `maintain` job for `alarm --job-status`. It is dry-run by
   default and `--yes` applies.
+- **`stale-containers` rule** (in the default policy for `*-test-pg-*` names)
+  removes a test-database container, together with its volumes, after
+  writing an audit record (`runtime/container-reclaim-logs/`). It acts only
+  when the container was created more than 7 days ago, was not started in
+  the last 24 h, and no live process references its published port.
+  `placement validate` also flags running database containers that use
+  `--rm`, tmpfs or no named volume, because a daemon restart deleted one
+  that was still in use on 2026-12-17.
 - **`alarm --maintain [--maintain-kinds ...]`** runs the policy as soon as a
   disk reaches warn or critical.
 - **New `placement validate`** flags caches, `$TMPDIR`, agent scratchpads,

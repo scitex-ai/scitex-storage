@@ -41,7 +41,10 @@ def maintenance_group() -> None:
         ),
         examples=(
             ("{prog} maintenance run", "show what the policy would do now"),
-            ("{prog} maintenance run --yes --json", "apply (what the hourly timer runs)"),
+            (
+                "{prog} maintenance run --yes --json",
+                "apply (what the hourly timer runs)",
+            ),
             ("{prog} maintenance run --level warn", "plan as if a disk were at warn"),
             ("{prog} maintenance run --print-default-policy", "start a host policy"),
         ),
@@ -104,6 +107,9 @@ def _human(report: dict) -> str:
             lines.append(f"      deleted {path}")
         for item in res.get("would_delete", []):
             lines.append(f"      would delete {item['path']} ({item['bytes']} B)")
+        for row in res.get("removed", []) + res.get("would_remove", []):
+            verb = "removed" if "rc" in row else "would remove"
+            lines.append(f"      {verb} container {row['name']}")
         for call in r.get("calls", []):
             lines.append(f"      {' '.join(call['argv'][:3])} -> exit {call['exit']}")
     return "\n".join(lines)
@@ -126,8 +132,10 @@ def placement_group() -> None:
             "(~/.cache, uv, pip), $TMPDIR, agent scratchpads, virtualenvs over "
             "1 GiB, the Docker data-root, the containerd root and CI runner "
             "work trees that still sit on /, each over 1 GiB. Also lists large "
-            "home leftovers (*.pre-*, *.bak, *-old) for human review. Exit 24 "
-            "when anything is misplaced (the alarm treats it as WARN)."
+            "home leftovers (*.pre-*, *.bak, *-old) for human review, and "
+            "running database containers that use --rm, tmpfs or no named "
+            "volume (a daemon restart deletes their data). Exit 24 when "
+            "anything is misplaced or fragile."
         ),
         examples=(
             ("{prog} placement validate", "human report"),
@@ -151,11 +159,15 @@ def placement_validate_cmd(scratch, no_sizes, as_json) -> None:
         for m in report["misplaced"]:
             gib = "?" if m["bytes"] is None else f"{m['bytes'] / 2**30:.1f} GiB"
             lines.append(f"  ON ROOT  {m['kind']:<12} {gib:>10}  {m['path']}")
+        for f in report["fragile_test_dbs"]:
+            lines.append(
+                f"  FRAGILE  test-db      {f['name']}: {'; '.join(f['reasons'])}"
+            )
         for r in report["review"]:
             gib = "?" if r["bytes"] is None else f"{r['bytes'] / 2**30:.1f} GiB"
             lines.append(f"  REVIEW   leftover     {gib:>10}  {r['path']}")
         click.echo("\n".join(lines))
-    if report["misplaced"]:
+    if report["misplaced"] or report["fragile_test_dbs"]:
         raise SystemExit(EXIT_MISPLACED)
 
 
