@@ -109,6 +109,8 @@ _GROUP_KWARGS = spec_group_kwargs(
                 "purge",
                 "release",
                 "docker",
+                "runners",
+                "timers",
                 "reclaim",
                 "reclaim-restore",
                 "relocate",
