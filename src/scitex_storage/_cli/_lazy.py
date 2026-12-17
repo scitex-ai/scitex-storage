@@ -80,6 +80,7 @@ VERB_REGISTRY: dict[str, str] = {
     "fleet-status": "._fleet_status_cmd:fleet_status_cmd",
     "alarm": "._alarm_cmd:alarm_cmd",
     "snapshot": "._snapshot_cmd:snapshot_group",
+    "job": "._job_cmd:job_group",
     # NOTE: `list-python-apis`, `mcp` and `skills` are deliberately NOT here --
     # they are attached eagerly in __init__.py. See the comment there.
     "gui": "._gui_cmd:gui_group",
@@ -188,5 +189,6 @@ def _unavailable_command(verb: str, module_name: str, exc: Exception):
         sys.exit(EXIT_VERB_UNAVAILABLE)
 
     return _unavailable
+
 
 # EOF
