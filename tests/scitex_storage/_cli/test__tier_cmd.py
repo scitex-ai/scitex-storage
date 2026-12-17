@@ -107,3 +107,24 @@ def test_size_type_parses_binary_units(text, expected):
     value = size.convert(text, None, None)
     # Assert
     assert value == expected
+
+
+def test_tier_cli_rejects_negative_retention_days(tmp_path):
+    # Arrange
+    runner = CliRunner()
+    # Act
+    result = runner.invoke(
+        main,
+        ["tier", str(tmp_path), "--to", "scitex-nas-02", "--retention-days", "-1"],
+    )
+    # Assert
+    assert result.exit_code == 2
+
+
+def test_tier_cli_documents_retention_days():
+    # Arrange
+    runner = CliRunner()
+    # Act
+    result = runner.invoke(main, ["tier", "--help"])
+    # Assert
+    assert "--retention-days" in result.output

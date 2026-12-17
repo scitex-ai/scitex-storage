@@ -285,3 +285,21 @@ def test_remote_verifier_keeps_originals_whose_copy_changed(world):
     )
     # Assert
     assert Path(pointer["staged_path"]).exists()
+
+
+def test_short_retention_lets_tiered_originals_be_swept_the_same_day(world):
+    # Arrange
+    tmp_path, volume, proc = world
+    plan = _plan(tmp_path, volume, proc)
+    log = apply_tier(
+        plan, runner=LocalTransport(tmp_path), proc=proc, retention_days=0
+    )
+    staged = [e["staged_path"] for e in log["units"]]
+    # Act
+    report = sweep_restorable(
+        dry_run=False,
+        now=time.time() + 60,
+        target_verifier=remote_target_verifier(runner=LocalTransport(tmp_path)),
+    )
+    # Assert
+    assert sorted(report.removed) == sorted(staged)
