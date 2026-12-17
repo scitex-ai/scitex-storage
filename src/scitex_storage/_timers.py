@@ -39,7 +39,7 @@ JOBS: dict[str, tuple[str, ...]] = {
     "runners-prune": ("runners", "prune"),
     "sweep-restorable": ("sweep-restorable",),
     "tier": ("tier",),
-    "docker-volumes-prune": ("docker-volumes", "prune"),
+    "docker-reclaim": ("docker", "reclaim"),
 }
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")

@@ -26,7 +26,7 @@ def timers_group() -> None:
         summary="Render and enable a .service/.timer pair for one job.",
         description=(
             "JOB is one of: alarm, runners-prune, sweep-restorable, tier, "
-            "docker-volumes-prune. --args is the job's own argument string; "
+            "docker-reclaim. --args is the job's own argument string; "
             "mutating jobs get --yes appended, every job gets --json. The unit "
             "runs THIS installation's scitex-storage. --scope user writes "
             "~/.config/systemd/user; --scope system writes /etc/systemd/system "
