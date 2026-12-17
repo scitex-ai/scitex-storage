@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-17
+
 - **New `maintenance run`: storage that remediates, not only alarms.** Disks filled
   over and over while scitex-storage only alarmed. `maintenance run` reads a per-host
   policy (`~/.scitex/scitex-storage/policy.<host>.yaml`, else `policy.yaml`,
@@ -41,6 +43,12 @@ versions follow [Semantic Versioning](https://semver.org/).
   are now also compared by (device, inode) up their ancestor chain.
 - **`timers install` runs every job through `job run`**, so each timer's
   outcome is recorded for the alarm. New jobs: `maintenance`, `placement-validate`.
+- **`tier --retention-days N`.** A tiered original stays staged in
+  `.stx-restorable/` on the SAME filesystem until its retention expires, so
+  with the fixed 7-day window tiering a full volume freed nothing for a week
+  (found 2026-12-02 dog-fooding on a /scratch at 96%). The window is now an
+  option (default 7, minimum 0). Deletion still requires
+  `sweep-restorable --verify-remote`, which re-hashes the remote copy first.
 - **New `runners prune` verb.** Self-hosted CI runners keep every checkout
   under `_work/<repo>` forever. A host that joined the CI pool on 2026-12-02
   went from 101 GiB to 55 GiB free in an hour, and in total ~1.3 TB of stale
