@@ -311,10 +311,12 @@ def test_duplicates_unavailable_lists_would_scan_roots(tmp_path):
     _touch(tmp_path / "alpha" / "a.bin", 100)
     # Act
     body = _get(tmp_path, {"tab": "duplicates"}).content.decode()
+    # The root is shown by its LOGICAL name (volumes.display_path), never by
+    # its physical path -- the browser must not learn host paths.
     result = (
         "Duplicates unavailable" in body,
         "Would scan:" in body,
-        str(tmp_path) in body,
+        "<li>Mine</li>" in body and str(tmp_path) not in body,
         "find-duplicates" in body,
     )
     # Assert

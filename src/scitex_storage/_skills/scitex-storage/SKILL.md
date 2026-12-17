@@ -34,4 +34,10 @@ content versions that retain their source.
   versions, verified checkout, and ordinary Git pointer ownership
 - [10_tier.md](10_tier.md) — cold units to a colder host: selection,
   pointers, run log, tiered restore, remote sweep verifier
+- [11_snapshot.md](11_snapshot.md) — generational encrypted snapshots (restic):
+  refusals, copy, retention, restore test, status file for `alarm`
+- [12_worktree-reclaim.md](12_worktree-reclaim.md) — remove finished linked
+  git worktrees: gates, rescue of ignored files, audit
+- [13_release-swap.md](13_release-swap.md) — switch a dataset's served release
+  (atomic symlink flip or record-only), audit, rollback, list
 - [20_env-vars.md](20_env-vars.md) — every supported env var

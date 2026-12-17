@@ -118,9 +118,14 @@ class Thresholds:
         cls,
         warn_free_gib: float | None = None,
         critical_free_gib: float | None = None,
+        flag_percent: float | None = None,
     ) -> "Thresholds":
         """Build from GiB (the CLI's unit); ``None`` keeps the default."""
         kw = {}
+        if flag_percent is not None:
+            if not 0 < flag_percent <= 100:
+                raise ValueError("flag percent must be in (0, 100]")
+            kw["flag_percent"] = float(flag_percent)
         if warn_free_gib is not None:
             kw["warn_free_bytes"] = int(warn_free_gib * 1024**3)
         if critical_free_gib is not None:

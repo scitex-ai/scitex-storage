@@ -14,7 +14,9 @@ from scitex_storage._cli._alarm_cmd import EXIT_PUSH_REFUSED, alarm_cmd, read_me
 HUGE = "1000000000"  # GiB; any real filesystem is under this floor
 WARN_ARGS = ("--warn-free-gib", HUGE, "--crit-free-gib", "0")
 CRIT_ARGS = ("--warn-free-gib", HUGE, "--crit-free-gib", HUGE)
-OK_ARGS = ("--warn-free-gib", "0", "--crit-free-gib", "0")
+# "ok" must not depend on how full the HOST filesystem under tmp_path is:
+# the 85% rule turned these OK runs into WARN on a runner whose / was 86%.
+OK_ARGS = ("--warn-free-gib", "0", "--crit-free-gib", "0", "--flag-percent", "100")
 
 
 @pytest.fixture
