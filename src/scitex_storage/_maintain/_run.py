@@ -5,7 +5,7 @@
 Each rule delegates to the verb that owns its guards and audit:
 
 * ``expire``           -> :mod:`._expire` (purge's audited deletion)
-* ``worktree-reclaim`` -> ``worktree reclaim REPO... --min-idle X --strict-holders``
+* ``worktree-reclaim`` -> ``worktree reclaim REPO... --min-idle X``
 * ``docker-reclaim``   -> ``docker reclaim --kind K --older-than-hours H``
 * ``images-prune``     -> ``images prune DIR --keep N``
 * ``runners-prune``    -> ``runners prune ROOT... --idle-days N``
@@ -21,6 +21,7 @@ from __future__ import annotations
 import contextlib
 import glob
 import io
+import json
 import os
 import shutil
 import time
@@ -35,7 +36,8 @@ _RANK = {OK: 0, WARN: 1, CRITICAL: 2}
 _WHEN_RANK = {"always": 0, "warn": 1, "critical": 2}
 #: Exit codes meaning "ran, some candidates refused" rather than failure: 18 is
 #: the verbs' refused verdict (a repo whose PR state is unknown, a daemon
-#: refusing a prune). Anything else marks the rule failed.
+#: refusing a prune). Anything else marks the rule failed, and so does a
+#: worktree-reclaim that refused EVERY repo (see :func:`_all_repos_refused`).
 _OK_EXITS = {"worktree-reclaim": (0, 18), "docker-reclaim": (0, 18)}
 
 
@@ -134,6 +136,24 @@ def verb_argvs(rule: Rule, apply: bool) -> list[list[str]]:
     raise ValueError(f"rule {rule.name}: {rule.kind} is not a delegating rule")
 
 
+def _all_repos_refused(output: str) -> str | None:
+    """Why a worktree-reclaim did nothing at all, or None when it looked somewhere.
+
+    One refused repo is a caution. All of them refused is a broken run (typically
+    ``gh`` without a login under a timer): nothing can ever be removed, and
+    calling that "ok" hides a disk filling up.
+    """
+    try:
+        payload = json.loads(output)
+    except ValueError:
+        return None
+    refusals = payload.get("refusals") or {}
+    if not refusals or len(refusals) < len(payload.get("repos") or []):
+        return None
+    why = " ".join(str(next(iter(refusals.values()))).split())
+    return f"all {len(refusals)} repo(s) refused, nothing could be removed: {why[:300]}"
+
+
 def run_policy(
     policy: Policy,
     *,
@@ -191,6 +211,10 @@ def run_policy(
                     )
                     if code not in _OK_EXITS.get(rule.kind, (0,)):
                         ok, detail = False, f"{' '.join(argv[:2])}: {why}"
+                    elif rule.kind == "worktree-reclaim":
+                        refused = _all_repos_refused(buf.getvalue())
+                        if refused:
+                            ok, detail = False, f"worktree reclaim: {refused}"
                 entry["calls"] = calls
         except Exception as exc:  # noqa: BLE001 -- one rule must not stop the rest
             ok, detail = False, f"{type(exc).__name__}: {exc}"

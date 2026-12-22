@@ -34,13 +34,16 @@ are finished. Dry-run by default; `--yes` acts; `--json` for machine output.
    refusal.
 4. No open PR for the branch (`gh pr list`). When gh cannot answer, the whole
    repository is refused (exit 18) unless `--no-pr-check`.
-5. Idle for `--min-idle` (default `2h`): max(last commit time, mtime of the
-   gitdir `logs/HEAD` and `HEAD`). The index is never used, because `git status`
-   rewrites it.
+5. Idle for `--min-idle` (default `2h`): max(last commit time, newest
+   reflog entry, mtime of the gitdir `HEAD`). The index is never used, because
+   `git status` rewrites it, nor the reflog's mtime, because `git gc` does.
 6. Not locked (`git worktree lock`).
 7. Contains no other worktree, and no `.git` inside an ignored directory.
    Candidates run deepest first, so a parent whose children are removed in the
    same run becomes eligible.
+8. Holds no ignored file outside the rescue list, other than caches
+   (`__pycache__`, `.venv`, `node_modules`, ...): such a file may be the only
+   copy. `--allow-lost` overrides; the scheduled `maintenance run` never does.
 
 With `--yes`, every gate is evaluated again right before each removal (PR
 state is re-read when older than 60 s).
@@ -51,7 +54,8 @@ state is re-read when older than 60 s).
 ignored entry (git reports a wholly ignored directory as one `dir/` entry; its
 contents are matched too). Files matching the rescue list are copied to
 `<run>/rescued/<repo>/<worktree>/...` before removal, symlinks as symlinks
-(dangling ones included). The rest are listed under `lost` with file counts.
+(dangling ones included). The rest are listed under `lost` with file counts;
+unless they are caches, they keep the worktree (gate 8).
 
 Rescue list priority: `--rescue GLOB` (repeatable) > config `rescue:` >
 default `GITIGNORED/**`. `**` spans directories; a pattern without `/` matches

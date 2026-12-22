@@ -9,7 +9,7 @@ the index whenever it refreshes stat data, so reading the index mtime after a
 status call reports "modified a second ago" for a worktree nobody touched.
 That exact misreading happened in the manual cleanup this verb replaces.
 Activity is measured from the last commit and from the worktree's own
-``logs/HEAD`` and ``HEAD`` in its gitdir, which only move when a human or
+reflog entries and ``HEAD`` in its gitdir, which only move when a human or
 agent commits, checks out or resets.
 """
 
@@ -151,18 +151,37 @@ def unpushed_count(worktree, remote: str) -> int:
     return int(result.stdout.strip() or 0)
 
 
+def _reflog_time(log: Path) -> float | None:
+    """Time of the newest entry IN a reflog; None when it holds no entry.
+
+    Never the file's mtime when an entry can be read: ``git gc`` (which git also
+    starts by itself) expires reflogs and so rewrites every worktree's
+    ``logs/HEAD``. In a busy repository that made each worktree look active for
+    ever.
+    """
+    lines = log.read_text(errors="replace").splitlines()
+    if not lines:
+        return None
+    # "<old> <new> <name> <<mail>> <seconds> <zone>\t<message>"
+    stamp = lines[-1].split("\t", 1)[0].rpartition("> ")[2].split(" ")[0]
+    return float(stamp) if stamp.isdigit() else log.stat().st_mtime
+
+
 def last_activity(worktree) -> float:
-    """max(last commit time, mtime of gitdir ``logs/HEAD`` and ``HEAD``)."""
+    """Newest of: last commit, last reflog entry, mtime of the gitdir's ``HEAD``."""
     times: list[float] = []
     commit = git(worktree, "log", "-1", "--format=%ct", check=False).stdout.strip()
     if commit.isdigit():
         times.append(float(commit))
     gitdir = Path(git(worktree, "rev-parse", "--absolute-git-dir").stdout.strip())
-    for name in ("logs/HEAD", "HEAD"):
-        try:
-            times.append((gitdir / name).stat().st_mtime)
-        except OSError:
-            pass
+    try:
+        times.append(_reflog_time(gitdir / "logs" / "HEAD") or 0.0)
+    except OSError:
+        pass
+    try:
+        times.append((gitdir / "HEAD").stat().st_mtime)
+    except OSError:
+        pass
     return max(times) if times else 0.0
 
 
@@ -180,6 +199,16 @@ class PrState:
     error: str | None = None
 
 
+#: Variables that make ``gh`` answer for another repository than its cwd.
+#: ``BASH_ENV`` is one where ``gh`` is a bash wrapper: the file it names runs
+#: first and may ``cd`` elsewhere, so an open PR was reported as "none".
+_REDIRECTS_GH = ("BASH_ENV", "ENV", "GH_REPO", "GIT_DIR", "GIT_WORK_TREE")
+
+
+def _gh_env() -> dict[str, str]:
+    return {k: v for k, v in os.environ.items() if k not in _REDIRECTS_GH}
+
+
 def _gh_branches(repo, state: str) -> frozenset[str]:
     result = subprocess.run(
         [
@@ -194,6 +223,7 @@ def _gh_branches(repo, state: str) -> frozenset[str]:
             "headRefName",
         ],
         cwd=str(repo),
+        env=_gh_env(),
         capture_output=True,
         text=True,
         timeout=GH_TIMEOUT,

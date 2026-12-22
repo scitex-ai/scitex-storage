@@ -7,6 +7,29 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-23
+
+- **`maintenance run`: a worktree reclaim that refused every repository is a
+  failed rule.** Under a timer without a GitHub login, `gh` could not tell the
+  PR state, so all repositories were refused on every run; the rule removed
+  nothing and still reported "ok" while the disk filled. It now fails with the
+  reason, so `alarm --job-status` raises it. A run where only some repositories
+  are refused stays "ok".
+- **`worktree reclaim`: `git gc` no longer makes every worktree look active.**
+  Idle time was read from the modification time of each worktree's reflog file,
+  which `git gc` rewrites. In a busy repository no worktree was ever idle for a
+  day. The time of the newest entry inside the reflog is used instead.
+- **`worktree reclaim`: the open-PR check asks about the right repository.**
+  Where `gh` is a bash wrapper and `BASH_ENV` names a file that changes the
+  directory, `gh` answered for another repository, so a worktree with an open
+  PR could pass the check. `gh` now runs without the variables that redirect it.
+- **`worktree reclaim` keeps a worktree that holds ignored data (behaviour change).**
+  Ignored files outside the rescue list were listed and then deleted, also by the
+  hourly `maintenance run`; a release archive that git ignores could be the only
+  copy. Such a worktree is now refused unless every such file is a cache
+  (`__pycache__`, `.venv`, `node_modules`, ...). `--rescue` copies the files out;
+  `--allow-lost` discards them. The scheduled rule never passes `--allow-lost`.
+
 ## [0.12.0] - 2026-12-17
 
 - **New `maintenance run`: storage that remediates, not only alarms.** Disks filled

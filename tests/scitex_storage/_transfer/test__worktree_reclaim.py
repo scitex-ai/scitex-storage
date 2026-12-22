@@ -259,6 +259,45 @@ def test_index_rewrite_is_not_activity(repo, proc, tmp_path):
     assert _verdict(plan, wt).eligible
 
 
+def _plan_two_hours_after_the_commit(repo, wt, proc, tmp_path):
+    return plan_worktree_reclaim(
+        [repo],
+        options=WorktreeReclaimOptions(min_idle=3600),
+        pr_lookup=lambda _r: PrState(),
+        proc=proc,
+        cwd=str(tmp_path),
+        now=int(_git(wt, "log", "-1", "--format=%ct")) + 7200,
+    )
+
+
+def test_reflog_rewritten_by_git_gc_is_not_activity(repo, proc, tmp_path):
+    # Arrange: nothing happened for two hours, then `git gc` rewrote the reflog file
+    wt = _add(repo, "agent-a")
+    gitdir = Path(_git(wt, "rev-parse", "--absolute-git-dir"))
+    just_now = int(_git(wt, "log", "-1", "--format=%ct")) + 7100
+    os.utime(gitdir / "logs" / "HEAD", (just_now, just_now))
+    # Act
+    plan = _plan_two_hours_after_the_commit(repo, wt, proc, tmp_path)
+    # Assert
+    assert _verdict(plan, wt).eligible, _verdict(plan, wt).reasons
+
+
+def test_a_recent_reflog_entry_is_activity(repo, proc, tmp_path):
+    # Arrange: a checkout or reset 100 s ago, with an old file time
+    wt = _add(repo, "agent-a")
+    log = Path(_git(wt, "rev-parse", "--absolute-git-dir")) / "logs" / "HEAD"
+    just_now = int(_git(wt, "log", "-1", "--format=%ct")) + 7100
+    head = _git(wt, "rev-parse", "HEAD")
+    log.write_text(
+        log.read_text() + f"{head} {head} A B <a@b.c> {just_now} +0900\treset: moving to HEAD\n"
+    )
+    os.utime(log, (1, 1))
+    # Act
+    plan = _plan_two_hours_after_the_commit(repo, wt, proc, tmp_path)
+    # Assert
+    assert any(r.startswith("active") for r in _verdict(plan, wt).reasons)
+
+
 def test_locked_worktree_is_skipped(repo, proc, tmp_path):
     # Arrange
     wt = _add(repo, "agent-a")
@@ -395,6 +434,32 @@ def test_ignored_files_not_rescued_are_reported(repo, proc, tmp_path):
     plan = _plan(repo, proc, tmp_path)
     # Assert
     assert _verdict(plan, wt).lost == ["build/ (1 file)"]
+
+
+@pytest.mark.parametrize("allow_lost", [False, True])
+def test_ignored_data_keeps_the_worktree_unless_allowed(repo, proc, tmp_path, allow_lost):
+    # Arrange: a release archive that git ignores and nobody else has
+    wt = _add(repo, "agent-a")
+    (wt / "build").mkdir()
+    (wt / "build" / "release.zip").write_text("only copy")
+    # Act
+    _apply(_plan(repo, proc, tmp_path, allow_lost=allow_lost), proc, tmp_path)
+    # Assert
+    assert wt.exists() is not allow_lost
+
+
+@pytest.mark.parametrize(
+    "cache", ["__pycache__/m.pyc", "pkg.egg-info/PKG-INFO", ".coverage.host.pid1.X"]
+)
+def test_a_cache_does_not_keep_the_worktree(repo, proc, tmp_path, cache):
+    # Arrange
+    wt = _add(repo, "agent-a")
+    (wt / "build" / cache).parent.mkdir(parents=True)
+    (wt / "build" / cache).write_text("x")
+    # Act
+    plan = _plan(repo, proc, tmp_path)
+    # Assert
+    assert _verdict(plan, wt).eligible, _verdict(plan, wt).reasons
 
 
 def test_git_repository_in_ignored_dir_blocks_removal(repo, proc, tmp_path):

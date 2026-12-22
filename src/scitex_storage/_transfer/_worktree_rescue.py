@@ -25,6 +25,34 @@ from pathlib import Path
 
 DEFAULT_RESCUE: tuple[str, ...] = ("GITIGNORED/**",)
 
+#: Directories a tool rebuilds by itself. Anything else that git ignores may be
+#: the only copy (release archives, videos, results) and counts as data. Build
+#: outputs (``build/``, ``dist/``) are data here: releases are kept there too.
+CACHE_DIRS = frozenset(
+    {
+        "__pycache__",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        ".ipynb_checkpoints",
+        ".tox",
+        ".nox",
+        ".venv",
+        "node_modules",
+    }
+)
+CACHE_FILES = ("*.pyc", ".coverage", ".coverage.*", ".testmondata*")
+
+
+def is_cache(rel: str) -> bool:
+    """True for a path inside a cache directory, or a cache file by name."""
+    parts = rel.rstrip("/").split("/")
+    return (
+        not CACHE_DIRS.isdisjoint(parts)
+        or any(part.endswith(".egg-info") for part in parts)  # pip install -e
+        or matches(rel, CACHE_FILES)
+    )
+
 
 def _glob_regex(pattern: str) -> re.Pattern:
     """``**`` spans directories, ``*`` and ``?`` stay within one component."""
@@ -72,6 +100,7 @@ class IgnoredInventory:
     lost: dict[str, int] = field(
         default_factory=dict
     )  # ignored entry -> files not rescued
+    data: list[str] = field(default_factory=list)  # lost files that are no cache
     nested_git: list[str] = field(default_factory=list)  # relative dirs holding a .git
 
     def lost_summary(self, limit: int = 20) -> list[str]:
@@ -96,6 +125,8 @@ def inventory(worktree: Path, entries, patterns, skip=()) -> IgnoredInventory:
                 inv.rescue.append(entry.rstrip("/"))
             else:
                 inv.lost[entry] = 1
+                if not is_cache(entry):
+                    inv.data.append(entry)
             continue
         lost = 0
         for dirpath, dirnames, filenames in os.walk(top, followlinks=False):
@@ -120,6 +151,8 @@ def inventory(worktree: Path, entries, patterns, skip=()) -> IgnoredInventory:
                     inv.rescue.append(rel)
                 else:
                     lost += 1
+                    if not is_cache(rel):
+                        inv.data.append(rel)
         if lost:
             inv.lost[entry] = lost
     return inv

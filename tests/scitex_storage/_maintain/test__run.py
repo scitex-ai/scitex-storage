@@ -1,8 +1,13 @@
 """Level stepping: the worst watched filesystem decides; rules run at or
 below the current level only."""
 
+import json
+import subprocess
+
+import pytest
+
 from scitex_storage._maintain._policy import parse_policy
-from scitex_storage._maintain._run import measure, run_policy
+from scitex_storage._maintain._run import _all_repos_refused, measure, run_policy
 
 
 def test_measure_steps_to_critical(tmp_path):
@@ -44,3 +49,44 @@ def test_level_override_makes_a_warn_rule_due(tmp_path, sandbox_home):
     report = run_policy(policy, apply=False, level="warn", record=False)
     # Assert
     assert (report["rules"][0]["ran"], report["rules"][0]["ok"]) == (True, True)
+
+
+@pytest.fixture
+def repo_without_known_prs(tmp_path):
+    """A real repository whose origin is no GitHub host: its PR state is unknown."""
+    origin, repo = tmp_path / "origin.git", tmp_path / "repos" / "one"
+    subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+    subprocess.run(["git", "clone", "-q", str(origin), str(repo)], check=True)
+    return repo
+
+
+def test_a_reclaim_that_refused_every_repo_is_a_failed_rule(
+    tmp_path, sandbox_home, repo_without_known_prs
+):
+    # Arrange
+    policy = parse_policy(
+        f"watch: [{tmp_path}]\nrules:\n"
+        f"  - {{name: worktrees, kind: worktree-reclaim, repos: ['{repo_without_known_prs}']}}\n",
+        "p",
+    )
+    # Act
+    rule = run_policy(policy, apply=False, record=False)["rules"][0]
+    # Assert
+    assert (rule["ok"], "all 1 repo(s) refused" in rule["detail"]) == (False, True), rule
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"repos": ["/a", "/b"], "refusals": {"/a": "PR state unknown"}},
+        {"repos": ["/a"], "refusals": {}},
+        {"repos": [], "refusals": {}},
+    ],
+)
+def test_a_reclaim_that_looked_somewhere_is_not_a_failure(payload):
+    # Arrange
+    output = json.dumps(payload)
+    # Act
+    refused = _all_repos_refused(output)
+    # Assert
+    assert refused is None

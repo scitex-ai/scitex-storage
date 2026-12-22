@@ -84,12 +84,13 @@ def worktree_group() -> None:
             "when ALL hold: clean `git status`; no commit outside --remote (or "
             "its branch's PR is merged); no process using it; no open PR (gh; "
             "unknown PR state refuses the repo unless --no-pr-check); idle for "
-            "--min-idle (last commit / gitdir logs/HEAD and HEAD, never the "
+            "--min-idle (last commit / last reflog entry / gitdir HEAD, never the "
             "index); not locked; contains no other worktree or repository. "
             "Nested worktrees go first, so an emptied parent follows in the same "
             "run. Ignored files matching --rescue (default GITIGNORED/**, or "
             "`worktree_reclaim.rescue` in the storage config) are copied into "
-            "the run's audit dir; other ignored files are listed as lost. With "
+            "the run's audit dir; a worktree holding any other ignored file that "
+            "is not a cache is kept unless --allow-lost. With "
             "--yes every gate is checked again right before each `git worktree "
             "remove` (never --force), then `git worktree prune`. Branches are "
             "never deleted. Audit: ~/.scitex/scitex-storage/runtime/"
@@ -152,6 +153,12 @@ def worktree_group() -> None:
     help="Also refuse when some process could not be inspected.",
 )
 @click.option(
+    "--allow-lost",
+    is_flag=True,
+    help="Also remove worktrees holding ignored files that are neither rescued "
+    "nor a cache. They are deleted for good.",
+)
+@click.option(
     "--size-timeout",
     default=60.0,
     show_default=True,
@@ -184,6 +191,7 @@ def reclaim_worktrees_cmd(
     rescue,
     no_pr_check,
     strict_holders,
+    allow_lost,
     size_timeout,
     config_path,
     dry_run,
@@ -211,6 +219,7 @@ def reclaim_worktrees_cmd(
         remote=remote,
         pr_check=not no_pr_check,
         strict_holders=strict_holders,
+        allow_lost=allow_lost,
         size_timeout=size_timeout,
     )
     plan = plan_worktree_reclaim(list(repos) or None, options=options)
