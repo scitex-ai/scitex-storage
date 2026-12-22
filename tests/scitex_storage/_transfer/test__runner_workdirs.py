@@ -1,4 +1,4 @@
-"""Tests for idle-runner checkout pruning.
+"""Tests for pruning stale checkouts of CI runners.
 
 Busyness is measured from REAL processes: a test that needs a busy runner
 starts a real child whose cwd is inside the checkout. The ``proc`` seam
@@ -136,16 +136,41 @@ def test_apply_keeps_recent_checkout_and_runner_dirs(runners, proc, home):
     ]
 
 
-def test_apply_skips_runner_that_became_busy(runners, proc, home):
+def test_apply_purges_stale_checkout_while_a_job_runs_in_another(runners, proc, home):
     # Arrange
-    plan = plan_runner_prune([str(runners)], idle_days=3, proc=proc)
     child = subprocess.Popen(["sleep", "30"], cwd=runners / "r1" / "_work" / "new-repo")
+    try:
+        busy = _with_pid(proc, child.pid)
+        plan = plan_runner_prune([str(runners)], idle_days=3, proc=busy)
+        # Act
+        apply_runner_prune(plan, proc=busy)
+    finally:
+        child.kill()
+        child.wait()
+    # Assert
+    assert not (runners / "r1" / "_work" / "old-repo").exists()
+
+
+def test_apply_keeps_the_checkout_the_running_job_works_in(runners, proc, home):
+    # Arrange: old files, but a process is in there.
+    plan = plan_runner_prune([str(runners)], idle_days=3, proc=proc)
+    child = subprocess.Popen(["sleep", "30"], cwd=runners / "r1" / "_work" / "old-repo")
     try:
         # Act
         apply_runner_prune(plan, proc=_with_pid(proc, child.pid))
     finally:
         child.kill()
         child.wait()
+    # Assert
+    assert (runners / "r1" / "_work" / "old-repo").exists()
+
+
+def test_apply_keeps_a_checkout_that_a_new_job_refreshed(runners, proc, home):
+    # Arrange
+    plan = plan_runner_prune([str(runners)], idle_days=3, proc=proc)
+    (runners / "r1" / "_work" / "old-repo" / "src" / "f.bin").write_bytes(b"new")
+    # Act
+    apply_runner_prune(plan, proc=proc)
     # Assert
     assert (runners / "r1" / "_work" / "old-repo").exists()
 
