@@ -23,6 +23,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 - **`docker reclaim` asks again when a container deletes a file meanwhile.**
   `docker system df` fails when a file vanishes while it measures a running
   container, so on a busy host the cleanup was often refused.
+- **`stale-containers` keeps a database that is in use, and named volumes.** A
+  container with a connected client is kept, also when the client comes over a
+  Docker network; when the connections cannot be read, the container is kept.
+  Only its unnamed volumes are removed with it. New option `exclude`.
 
 ## [0.13.0] - 2026-12-23
 
