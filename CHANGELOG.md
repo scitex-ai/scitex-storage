@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-23
+
 ### Fixed
 
 - **`runners prune` cleans a runner that is running a job.** It skipped such a
