@@ -100,8 +100,9 @@ rules:
     keep: 3
     dirs: [/scratch/$USER/sac-images/*/*]
   # Abandoned test database containers: created > 7 days ago, not started in
-  # the last 24 h, and no live process references their published port.
-  # Removed with their volumes after an audit record.
+  # the last 24 h, no live process references their published port, and no
+  # client is connected (needs root to look). Removed with their unnamed
+  # volumes after an audit record; `exclude: [name, ...]` keeps a container.
   - name: stale-test-containers
     kind: stale-containers
     when: always

@@ -11,9 +11,11 @@ started with ``--rm``, and one test database that an agent was still using
 
 * ``stale-containers`` (a maintain rule): a container whose name matches
   the rule's patterns, created more than ``older_than_days`` ago, not started
-  within ``recent_hours``, and whose published host port no live process
-  references (no agent or test runner pointing at it) is removed together
-  with its volumes -- after an audit record is written.
+  within ``recent_hours``, whose published host port no live process
+  references (no agent or test runner pointing at it) and which has no client
+  connected is removed together with its unnamed volumes -- after an audit
+  record is written. Named volumes stay: somebody chose to keep that data.
+  Names under ``exclude`` are never touched.
 * :func:`fragile_test_dbs` (placement validate): a RUNNING database container
   that runs with ``--rm`` (AutoRemove), keeps data on tmpfs, or has no named
   volume, is flagged, because a daemon restart deletes its data.
@@ -108,10 +110,53 @@ def port_referenced(port: str, proc: Path = Path("/proc")) -> list[str]:
     return hits
 
 
+def service_ports(info: dict) -> set[int]:
+    """TCP ports the container serves, inside its own network."""
+    exposed = (info.get("Config") or {}).get("ExposedPorts") or {}
+    published = (info.get("NetworkSettings") or {}).get("Ports") or {}
+    return {
+        int(key.split("/")[0])
+        for key in [*exposed, *published]
+        if key.endswith("/tcp") and key.split("/")[0].isdigit()
+    }
+
+
+def connected_clients(info: dict, proc: Path = Path("/proc")) -> int | None:
+    """Open TCP connections to a running container's service ports.
+
+    Read from the container's own network namespace (``/proc/<pid>/net``), so
+    clients on a Docker network count as well as those on the published port.
+    ``None``: could not look, which is never the same as "no client".
+    """
+    state = info.get("State") or {}
+    if not state.get("Running"):
+        return 0
+    ports, count = service_ports(info), 0
+    if not ports or not state.get("Pid"):
+        return None
+    for table in ("tcp", "tcp6"):
+        path = proc / str(state["Pid"]) / "net" / table
+        try:
+            lines = path.read_text().splitlines()[1:]
+        except FileNotFoundError:
+            if table == "tcp6":
+                continue  # IPv6 is off
+            return None
+        except OSError:
+            return None
+        for line in lines:
+            fields = line.split()
+            # local address "HEXIP:HEXPORT", state 01 = ESTABLISHED
+            if fields[3] == "01" and int(fields[1].rsplit(":", 1)[1], 16) in ports:
+                count += 1
+    return count
+
+
 def stale_candidates(rule, *, now=None, proc: Path = Path("/proc")) -> dict:
     """Which matching containers are stale, and why the others are kept."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     patterns = rule.options.get("names", [])
+    excluded = rule.options.get("exclude", [])
     older = float(rule.options.get("older_than_days", 7))
     recent = float(rule.options.get("recent_hours", 24))
     stale, kept = [], []
@@ -129,6 +174,9 @@ def stale_candidates(rule, *, now=None, proc: Path = Path("/proc")) -> dict:
             "ports": host_ports(info),
             "volumes": volume_names(info),
         }
+        if any(fnmatch.fnmatch(name, p) for p in excluded):
+            kept.append({**row, "why": "excluded by the rule"})
+            continue
         if created is None or (now - created).days < older:
             kept.append({**row, "why": f"created < {older:g} days ago"})
             continue
@@ -138,6 +186,13 @@ def stale_candidates(rule, *, now=None, proc: Path = Path("/proc")) -> dict:
         users = [u for p in row["ports"] for u in port_referenced(p, proc)]
         if users:
             kept.append({**row, "why": f"port in use by {', '.join(users[:3])}"})
+            continue
+        clients = connected_clients(info, proc)
+        if clients is None:
+            kept.append({**row, "why": "could not look for connected clients"})
+            continue
+        if clients:
+            kept.append({**row, "why": f"{clients} client connection(s)"})
             continue
         stale.append(row)
     return {"stale": stale, "kept": kept}
@@ -163,7 +218,7 @@ def _audit(record: dict) -> None:
 
 
 def run_stale_containers(rule, *, apply: bool, proc: Path = Path("/proc")) -> dict:
-    """Plan, and with ``apply`` remove, stale test containers and their volumes."""
+    """Plan, and with ``apply`` remove, stale test containers and their unnamed volumes."""
     plan = stale_candidates(rule, proc=proc)
     result = {
         "would_remove" if not apply else "removed": [],
@@ -175,14 +230,8 @@ def run_stale_containers(rule, *, apply: bool, proc: Path = Path("/proc")) -> di
             result["would_remove"].append(row)
             continue
         _audit({"phase": "intent", "rule": rule.name, **row})
+        # -v removes the container's unnamed volumes and leaves the named ones.
         rm = _docker("rm", "-f", "-v", row["id"])
-        vols = []
-        if rm.returncode == 0:
-            for vol in row["volumes"]:
-                vr = _docker("volume", "rm", vol)
-                vols.append(
-                    {"volume": vol, "rc": vr.returncode, "err": vr.stderr.strip()[:200]}
-                )
         outcome = {
             "phase": "outcome",
             "rule": rule.name,
@@ -190,7 +239,7 @@ def run_stale_containers(rule, *, apply: bool, proc: Path = Path("/proc")) -> di
             "name": row["name"],
             "rc": rm.returncode,
             "err": rm.stderr.strip()[:300],
-            "volumes": vols,
+            "kept_volumes": [v for v in row["volumes"] if not _ANON.match(v)],
         }
         _audit(outcome)
         (result["removed"] if rm.returncode == 0 else result["errors"]).append(outcome)

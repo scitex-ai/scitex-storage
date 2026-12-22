@@ -93,18 +93,25 @@ def _freed(before: dict[str, int], after: dict[str, int]) -> int | None:
     return sum(after[r] - before[r] for r in common) if common else None
 
 
+#: ``docker system df`` errors that say nothing about the next attempt.
+_PASSING_DF_ERRORS = ("already running", "no such file or directory")
+
+
 def _system_df(runner: Runner, attempts: int = 6, wait: float = 5.0) -> str:
-    """``docker system df -v`` JSON, waiting out a concurrent one.
+    """``docker system df -v`` JSON, tried again when the answer is "not now".
 
     The daemon runs one disk-usage computation at a time and answers a second
-    caller with "a disk usage operation is already running"; that is a reason
-    to wait, not to refuse.
+    caller with "a disk usage operation is already running". It also gives up
+    when a running container deletes a file while its layer is being measured
+    ("lstat ...: no such file or directory"), which on a busy host is common.
+    Both are reasons to ask again, not to refuse.
     """
     for attempt in range(attempts):
         try:
             return runner(["system", "df", "-v", "--format", "{{json .}}"])
         except DockerUnavailableError as exc:
-            if "already running" not in str(exc) or attempt == attempts - 1:
+            passing = any(text in str(exc) for text in _PASSING_DF_ERRORS)
+            if not passing or attempt == attempts - 1:
                 raise
             time.sleep(wait)
     raise DockerUnavailableError("docker system df: no attempt made")

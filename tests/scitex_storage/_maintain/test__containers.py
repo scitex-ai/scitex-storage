@@ -2,10 +2,15 @@
 own JSON format, written out as data; no daemon is called), plus the port
 reference scan against the real /proc."""
 
+import os
+import socket
 import subprocess
 import sys
 
+import pytest
+
 from scitex_storage._maintain._containers import (
+    connected_clients,
     fragile_test_dbs,
     host_ports,
     port_referenced,
@@ -85,3 +90,55 @@ def test_port_referenced_finds_a_live_process_naming_the_port():
         child.wait()
     # Assert
     assert any(f"pid {child.pid} " in u for u in users)
+
+
+@pytest.fixture
+def served():
+    """A real listening socket and the record of a container that serves it.
+
+    The "container" is this test process: its network namespace is read the
+    same way as a container's.
+    """
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        yield server, {
+            "Config": {"ExposedPorts": {f"{port}/tcp": {}}},
+            "State": {"Running": True, "Pid": os.getpid()},
+        }
+
+
+def test_connected_clients_counts_an_open_connection(served):
+    # Arrange
+    server, record = served
+    with socket.create_connection(server.getsockname()):
+        # Act
+        clients = connected_clients(record)
+    # Assert
+    assert clients == 1
+
+
+def test_connected_clients_is_zero_when_nobody_is_connected(served):
+    # Arrange
+    _server, record = served
+    # Act
+    clients = connected_clients(record)
+    # Assert
+    assert clients == 0
+
+
+def test_connected_clients_is_unknown_when_the_process_cannot_be_read(served, tmp_path):
+    # Arrange: an empty process table
+    _server, record = served
+    # Act
+    clients = connected_clients(record, proc=tmp_path)
+    # Assert
+    assert clients is None
+
+
+def test_connected_clients_is_zero_for_a_stopped_container():
+    # Arrange
+    record = _record(running=False)
+    # Act
+    clients = connected_clients(record)
+    # Assert
+    assert clients == 0

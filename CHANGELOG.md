@@ -7,6 +7,20 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`maintenance run`: a refused Docker cleanup is a failed rule.** It was
+  counted as "ok", so a timer that had no access to Docker removed nothing for
+  five days without a word. The rule now fails with the reason, and
+  `alarm --job-status` raises it.
+- **`docker reclaim` asks again when a container deletes a file meanwhile.**
+  `docker system df` fails when a file vanishes while it measures a running
+  container, so on a busy host the cleanup was often refused.
+- **`stale-containers` keeps a database that is in use, and named volumes.** A
+  container with a connected client is kept, also when the client comes over a
+  Docker network; when the connections cannot be read, the container is kept.
+  Only its unnamed volumes are removed with it. New option `exclude`.
+
 ## [0.13.1] - 2026-12-23
 
 ### Fixed

@@ -398,3 +398,23 @@ def test_system_df_waits_out_a_concurrent_disk_usage_run():
     out = _docker_access._system_df(runner, wait=0)
     # Assert
     assert out == "{}"
+
+
+def test_system_df_asks_again_when_a_container_deleted_a_file_meanwhile():
+    # Arrange
+    answers = [
+        DockerUnavailableError(
+            "docker system df -v: exit 1: snapshotter.Usage failed for ab12: "
+            "lstat /snapshots/7/fs/tmp/x: no such file or directory"
+        )
+    ]
+
+    def runner(args):
+        if answers:
+            raise answers.pop()
+        return "{}"
+
+    # Act
+    out = _docker_access._system_df(runner, wait=0)
+    # Assert
+    assert out == "{}"
