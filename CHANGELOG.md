@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-23
+
 - **`maintenance run`: a worktree reclaim that refused every repository is a
   failed rule.** Under a timer without a GitHub login, `gh` could not tell the
   PR state, so all repositories were refused on every run; the rule removed
