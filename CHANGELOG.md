@@ -7,6 +7,16 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`runners prune` cleans a runner that is running a job.** It skipped such a
+  runner whole, so a pool that was always busy was never cleaned: on one host
+  hourly runs removed almost nothing for a day, on a disk 97% full with 129 GB
+  in checkouts last used one to three days before. Now only checkouts that are recent or in use are
+  kept. Each one is measured again just before it is removed, so a job that
+  starts meanwhile keeps its checkout. In the run log, `skipped_busy` is now
+  `busy_runners`.
+
 ## [0.13.0] - 2026-12-23
 
 - **`maintenance run`: a worktree reclaim that refused every repository is a

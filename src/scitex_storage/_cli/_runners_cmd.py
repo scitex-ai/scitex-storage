@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""``scitex-storage runners prune`` -- stale CI checkouts of idle runners, audited.
+"""``scitex-storage runners prune`` -- stale checkouts of CI runners, audited.
 
 EXIT CODES:
 
@@ -29,16 +29,15 @@ def runners_group() -> None:
 @runners_group.command(
     "prune",
     **spec_command_kwargs(
-        summary="Purge idle runners' _work/<repo> checkouts untouched for N days.",
+        summary="Purge CI runners' _work/<repo> checkouts untouched for N days.",
         description=(
             "Each ROOT is a runner directory (holding _work) or a directory of "
-            "runner directories. A runner is BUSY when a Runner.Worker process "
-            "belongs to it or any process holds something under its _work; busy "
-            "runners are skipped whole. For idle runners, every _work/<repo> "
-            "(names starting with '_' are the runner's own) with nothing modified "
-            "for --idle-days is deleted through `purge`, which re-checks holders "
-            "and mounts and writes an audit record under runtime/purge-logs/ "
-            "first. A run summary goes to runtime/runner-prune-logs/. Run as root "
+            "runner directories. Every _work/<repo> (names starting with '_' are "
+            "the runner's own) with nothing modified for --idle-days is deleted "
+            "through `purge`, which refuses a checkout that any process or mount "
+            "uses and writes an audit record under runtime/purge-logs/ first. A "
+            "runner that is running a job keeps the checkout of that job; its "
+            "other stale checkouts are removed. A run summary goes to runtime/runner-prune-logs/. Run as root "
             "so every process can be inspected; otherwise the plan refuses. "
             "Defaults to a dry-run."
         ),
@@ -46,7 +45,7 @@ def runners_group() -> None:
             ("sudo {prog} runners prune /scratch/ywatanabe/runners", "plan only"),
             (
                 "sudo {prog} runners prune /scratch/ywatanabe/runners --idle-days 2 --yes",
-                "purge stale checkouts of idle runners",
+                "purge checkouts untouched for 2 days",
             ),
         ),
     ),
@@ -89,15 +88,18 @@ def _format(p: dict) -> str:
         f"  idle after: {p['idle_days']:g} days",
     ]
     for r in p["runners"]:
-        state = "BUSY (skipped)" if r["busy"] else f"{len(r['candidates'])} stale"
-        lines.append(f"  {r['work_dir']}: {state}, {r['kept_recent']} recent")
+        job = " (running a job)" if r["busy"] else ""
+        lines.append(
+            f"  {r['work_dir']}: {len(r['candidates'])} stale, "
+            f"{r['kept_recent']} recent{job}"
+        )
     for refusal in p["refusals"]:
         lines.append(f"  REFUSED: {refusal}")
     if p["run"]:
         run = p["run"]
         lines.append(
             f"  PURGED {len(run['purged'])} dirs, freed {run['bytes_freed'] / gib:.1f} GiB; "
-            f"refused {len(run['refused'])}; busy runners {len(run['skipped_busy'])}; log {run['log_path']}"
+            f"refused {len(run['refused'])}; busy runners {len(run['busy_runners'])}; log {run['log_path']}"
         )
     elif p["ready"]:
         lines.append(

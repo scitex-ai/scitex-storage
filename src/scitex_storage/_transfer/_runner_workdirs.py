@@ -1,4 +1,4 @@
-"""Scheduled, audited cleanup of idle CI runners' stale ``_work/<repo>`` checkouts.
+"""Scheduled, audited cleanup of CI runners' stale ``_work/<repo>`` checkouts.
 
 A self-hosted Actions runner keeps every repository it ever built under
 ``<runner>/_work/<repo>``: the checkout plus whatever the job left there
@@ -12,11 +12,19 @@ What is removed, all of these required:
 * the directory is a direct child of a runner's ``_work`` whose name does not
   start with ``_`` (``_temp``, ``_tool``, ``_actions`` and ``_diag`` belong to
   the runner itself);
-* nothing in it was modified for at least ``idle_days``;
-* the runner is not busy: no ``Runner.Worker`` process belongs to it and no
-  process holds anything under its ``_work`` (cwd, root, exe, fd, mapping);
-* :func:`~._purge.apply_purge` accepts it, which re-checks holders and mounts
-  and writes its own fsynced audit record BEFORE the first unlink.
+* nothing in it was modified for at least ``idle_days``, measured again just
+  before it is removed (a job that starts meanwhile checks out first);
+* :func:`~._purge.apply_purge` accepts it: no process holds anything in it
+  (cwd, root, exe, fd, mapping), nothing is mounted from it, and its own
+  fsynced audit record is written BEFORE the first unlink.
+
+A runner that is running a job is NOT skipped. It runs one job at a time, in
+one checkout, and that checkout is recent and held; its other checkouts are as
+unused as those of an idle runner. Skipping busy runners whole meant that a
+pool that is always busy was never cleaned: on scitex-compute-02 all five
+runners were busy at most hourly runs for a day (2026-12-22) and almost
+nothing was removed, on a disk 97% full with 129 GB in checkouts last used
+one to three days before.
 
 A run summary goes to ``runtime/runner-prune-logs/``. Every per-directory
 deletion is in ``runtime/purge-logs/`` like any other purge.
@@ -70,9 +78,7 @@ class RunnerPrunePlan:
         return {
             **asdict(self),
             "ready": self.ready,
-            "candidate_count": sum(
-                len(r.candidates) for r in self.runners if not r.busy
-            ),
+            "candidate_count": sum(len(r.candidates) for r in self.runners),
             "busy_runners": sum(1 for r in self.runners if r.busy),
         }
 
@@ -179,7 +185,7 @@ def plan_runner_prune(
     if plan.uninspectable_processes:
         plan.refusals.append(
             f"could not inspect {plan.uninspectable_processes} process(es); run as root so "
-            "'runner not busy' is measured, not assumed"
+            "'checkout not in use' is measured, not assumed"
         )
     return plan
 
@@ -187,7 +193,7 @@ def plan_runner_prune(
 def apply_runner_prune(
     plan: RunnerPrunePlan, *, proc: Path = Path("/proc"), now: float | None = None
 ) -> dict:
-    """Purge stale checkouts of idle runners, re-checking busyness per runner."""
+    """Purge stale checkouts, re-checking age and use of each just before it goes."""
     log_path = runner_prune_log_dir() / (
         datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         + f"-{uuid.uuid4().hex[:12]}.json"
@@ -201,7 +207,7 @@ def apply_runner_prune(
         "started_at": datetime.now(timezone.utc).isoformat(),
         "purged": [],
         "refused": [],
-        "skipped_busy": [],
+        "busy_runners": [],
         "bytes_freed": 0,
     }
     if not plan.ready:
@@ -212,15 +218,21 @@ def apply_runner_prune(
     fresh = plan_runner_prune(plan.roots, idle_days=plan.idle_days, proc=proc, now=now)
     for runner in fresh.runners:
         if runner.busy:
-            log["skipped_busy"].append(
+            log["busy_runners"].append(
                 {"work_dir": runner.work_dir, "busy": runner.busy}
             )
-            continue
         for cand in runner.candidates:
             if cand.path not in approved:
                 continue
+            # Earlier purges in this loop take minutes; a job may have started.
+            clock = time.time() if now is None else now
+            if (clock - _newest_mtime(Path(cand.path))) / 86_400 < plan.idle_days:
+                log["refused"].append(
+                    {"path": cand.path, "reason": "modified since it was planned"}
+                )
+                continue
             reason = (
-                f"idle CI runner checkout, unmodified for {cand.idle_days} days "
+                f"stale CI runner checkout, unmodified for {cand.idle_days} days "
                 f"(>= {plan.idle_days}); the next job checks it out again"
             )
             purge = plan_purge(cand.path, reason=reason, confirm=cand.path, proc=proc)
