@@ -41,7 +41,7 @@ CACHE_DIRS = frozenset(
         "node_modules",
     }
 )
-CACHE_FILES = ("*.pyc", ".coverage", ".testmondata*")
+CACHE_FILES = ("*.pyc", ".coverage", ".coverage.*", ".testmondata*")
 
 
 def is_cache(rel: str) -> bool:

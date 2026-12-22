@@ -448,7 +448,9 @@ def test_ignored_data_keeps_the_worktree_unless_allowed(repo, proc, tmp_path, al
     assert wt.exists() is not allow_lost
 
 
-@pytest.mark.parametrize("cache", ["__pycache__/m.pyc", "pkg.egg-info/PKG-INFO"])
+@pytest.mark.parametrize(
+    "cache", ["__pycache__/m.pyc", "pkg.egg-info/PKG-INFO", ".coverage.host.pid1.X"]
+)
 def test_a_cache_does_not_keep_the_worktree(repo, proc, tmp_path, cache):
     # Arrange
     wt = _add(repo, "agent-a")
