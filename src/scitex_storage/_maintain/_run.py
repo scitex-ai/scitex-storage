@@ -35,10 +35,13 @@ OK, WARN, CRITICAL = "ok", "warn", "critical"
 _RANK = {OK: 0, WARN: 1, CRITICAL: 2}
 _WHEN_RANK = {"always": 0, "warn": 1, "critical": 2}
 #: Exit codes meaning "ran, some candidates refused" rather than failure: 18 is
-#: the verbs' refused verdict (a repo whose PR state is unknown, a daemon
-#: refusing a prune). Anything else marks the rule failed, and so does a
-#: worktree-reclaim that refused EVERY repo (see :func:`_all_repos_refused`).
-_OK_EXITS = {"worktree-reclaim": (0, 18), "docker-reclaim": (0, 18)}
+#: worktree reclaim's verdict when a repo's PR state is unknown. Anything else
+#: marks the rule failed, and so does a worktree-reclaim that refused EVERY
+#: repo (see :func:`_all_repos_refused`). A docker-reclaim refusal is always a
+#: failure: it refuses as a whole (no access to the daemon, a query that
+#: failed) and removes nothing. Counted as ok, it hid a timer without access to
+#: Docker for five days.
+_OK_EXITS = {"worktree-reclaim": (0, 18)}
 
 
 def measure(policy: Policy) -> tuple[str, list[dict]]:
@@ -154,6 +157,15 @@ def _all_repos_refused(output: str) -> str | None:
     return f"all {len(refusals)} repo(s) refused, nothing could be removed: {why[:300]}"
 
 
+def _docker_refusal(output: str) -> str | None:
+    """The reason a docker-reclaim gave for refusing, on one line."""
+    try:
+        refused = json.loads(output).get("refused")
+    except (ValueError, AttributeError):
+        return None
+    return " ".join(str(refused).split())[:300] if refused else None
+
+
 def run_policy(
     policy: Policy,
     *,
@@ -210,6 +222,8 @@ def run_policy(
                         }
                     )
                     if code not in _OK_EXITS.get(rule.kind, (0,)):
+                        if rule.kind == "docker-reclaim":
+                            why = _docker_refusal(buf.getvalue()) or why
                         ok, detail = False, f"{' '.join(argv[:2])}: {why}"
                     elif rule.kind == "worktree-reclaim":
                         refused = _all_repos_refused(buf.getvalue())

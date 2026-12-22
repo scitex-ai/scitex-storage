@@ -2,6 +2,8 @@
 below the current level only."""
 
 import json
+import os
+import shutil
 import subprocess
 
 import pytest
@@ -90,3 +92,33 @@ def test_a_reclaim_that_looked_somewhere_is_not_a_failure(payload):
     refused = _all_repos_refused(output)
     # Assert
     assert refused is None
+
+
+@pytest.fixture
+def docker_out_of_reach(tmp_path):
+    """The docker client is there, its daemon is not: the socket does not exist."""
+    previous = os.environ.get("DOCKER_HOST")
+    os.environ["DOCKER_HOST"] = f"unix://{tmp_path}/no-daemon.sock"
+    yield
+    if previous is None:
+        os.environ.pop("DOCKER_HOST", None)
+    else:
+        os.environ["DOCKER_HOST"] = previous
+
+
+@pytest.mark.skipif(not shutil.which("docker"), reason="needs the docker client")
+def test_a_docker_reclaim_that_refused_is_a_failed_rule(
+    tmp_path, sandbox_home, docker_out_of_reach
+):
+    # Arrange
+    policy = parse_policy(
+        f"watch: [{tmp_path}]\nrules:\n"
+        "  - {name: cache, kind: docker-reclaim, kinds: [build-cache]}\n",
+        "p",
+    )
+    # Act
+    rule = run_policy(policy, apply=False, record=False)["rules"][0]
+    # Assert
+    assert (rule["ok"], "could not query docker" in rule["detail"]) == (False, True), (
+        rule
+    )

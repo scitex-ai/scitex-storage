@@ -16,6 +16,13 @@ versions follow [Semantic Versioning](https://semver.org/).
   kept. Each one is measured again just before it is removed, so a job that
   starts meanwhile keeps its checkout. In the run log, `skipped_busy` is now
   `busy_runners`.
+- **`maintenance run`: a refused Docker cleanup is a failed rule.** It was
+  counted as "ok", so a timer that had no access to Docker removed nothing for
+  five days without a word. The rule now fails with the reason, and
+  `alarm --job-status` raises it.
+- **`docker reclaim` asks again when a container deletes a file meanwhile.**
+  `docker system df` fails when a file vanishes while it measures a running
+  container, so on a busy host the cleanup was often refused.
 
 ## [0.13.0] - 2026-12-23
 
