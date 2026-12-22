@@ -12,13 +12,16 @@ gets lost, so a worktree is removed only when EVERY gate holds:
    it (the holder scan ``purge`` uses);
 4. the branch has no OPEN PR. When PR state cannot be read, the repository is
    refused unless the caller disables the PR check;
-5. it has been idle for ``min_idle`` seconds: max(last commit, mtime of its
-   gitdir ``logs/HEAD`` and ``HEAD``) -- never the index, which ``git status``
-   itself rewrites;
+5. it has been idle for ``min_idle`` seconds: max(last commit, last entry of
+   its reflog, mtime of its gitdir ``HEAD``) -- never the index, which ``git
+   status`` rewrites, nor the reflog's mtime, which ``git gc`` rewrites;
 6. it is not locked;
 7. it contains no other worktree or repository. Candidates are processed
    deepest first, so a parent emptied of its children is eligible in the same
-   run.
+   run;
+8. it holds no ignored file outside the rescue list, other than caches
+   (``allow_lost`` overrides): git never saw such a file, so it may be the only
+   copy.
 
 Every gate is checked again immediately before each removal. Ignored files
 matching the rescue list are copied into the run's audit directory first,
@@ -88,6 +91,7 @@ class WorktreeReclaimOptions:
     remote: str = "origin"
     pr_check: bool = True
     strict_holders: bool = False
+    allow_lost: bool = False  # remove even when ignored files that are no cache go
     size_timeout: float = 60.0
 
 
@@ -249,6 +253,11 @@ def _evaluate(main, info, all_paths, protected, ctx, removed_first=frozenset()):
         v.reasons.append(f"could not list ignored files: {exc}")
         return v
     v.reasons += [f"contains a git repository in ignored {d}/" for d in inv.nested_git]
+    if inv.data and not opts.allow_lost:
+        v.reasons.append(
+            f"holds {len(inv.data)} ignored file(s) that may exist only here, e.g. "
+            f"{sorted(inv.data)[0]} (--rescue copies, --allow-lost discards them)"
+        )
     v.rescue, v.lost = inv.rescue, inv.lost_summary()
     v.rescue_bytes = sum(_lsize(Path(path) / r) for r in inv.rescue)
     return v
