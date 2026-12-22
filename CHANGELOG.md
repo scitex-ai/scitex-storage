@@ -7,17 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.13.1] - 2026-12-23
-
 ### Fixed
 
-- **`runners prune` cleans a runner that is running a job.** It skipped such a
-  runner whole, so a pool that was always busy was never cleaned: on one host
-  hourly runs removed almost nothing for a day, on a disk 97% full with 129 GB
-  in checkouts last used one to three days before. Now only checkouts that are recent or in use are
-  kept. Each one is measured again just before it is removed, so a job that
-  starts meanwhile keeps its checkout. In the run log, `skipped_busy` is now
-  `busy_runners`.
 - **`maintenance run`: a refused Docker cleanup is a failed rule.** It was
   counted as "ok", so a timer that had no access to Docker removed nothing for
   five days without a word. The rule now fails with the reason, and
@@ -29,6 +20,18 @@ versions follow [Semantic Versioning](https://semver.org/).
   container with a connected client is kept, also when the client comes over a
   Docker network; when the connections cannot be read, the container is kept.
   Only its unnamed volumes are removed with it. New option `exclude`.
+
+## [0.13.1] - 2026-12-23
+
+### Fixed
+
+- **`runners prune` cleans a runner that is running a job.** It skipped such a
+  runner whole, so a pool that was always busy was never cleaned: on one host
+  hourly runs removed almost nothing for a day, on a disk 97% full with 129 GB
+  in checkouts last used one to three days before. Now only checkouts that are recent or in use are
+  kept. Each one is measured again just before it is removed, so a job that
+  starts meanwhile keeps its checkout. In the run log, `skipped_busy` is now
+  `busy_runners`.
 
 ## [0.13.0] - 2026-12-23
 
