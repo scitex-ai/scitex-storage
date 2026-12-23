@@ -37,7 +37,8 @@ def runners_group() -> None:
             "through `purge`, which refuses a checkout that any process or mount "
             "uses and writes an audit record under runtime/purge-logs/ first. A "
             "runner that is running a job keeps the checkout of that job; its "
-            "other stale checkouts are removed. A run summary goes to runtime/runner-prune-logs/. Run as root "
+            "other stale checkouts are removed. In a checkout that stays, the .venv a finished job left "
+            "behind is removed after --env-idle-minutes. A run summary goes to runtime/runner-prune-logs/. Run as root "
             "so every process can be inspected; otherwise the plan refuses. "
             "Defaults to a dry-run."
         ),
@@ -60,19 +61,29 @@ def runners_group() -> None:
     show_default=True,
     help="A checkout is stale when nothing in it was modified for this long.",
 )
+@click.option(
+    "--env-idle-minutes",
+    type=click.FloatRange(min=10),
+    default=60.0,
+    show_default=True,
+    help="Remove a left-over .venv from a recent checkout after this long.",
+)
 @click.option("--dry-run", is_flag=True, help="Preview only (wins over --yes).")
 @click.option("--yes", "-y", "confirmed", is_flag=True, help="Actually purge.")
 @click.option("--json", "as_json", is_flag=True, help="Emit JSON instead of text.")
 def runners_prune_cmd(
     roots: tuple[str, ...],
     idle_days: float,
+    env_idle_minutes: float,
     dry_run: bool,
     confirmed: bool,
     as_json: bool,
 ) -> None:
     from .._transfer._runner_workdirs import apply_runner_prune, plan_runner_prune
 
-    plan = plan_runner_prune(list(roots), idle_days=idle_days)
+    plan = plan_runner_prune(
+        list(roots), idle_days=idle_days, env_idle_minutes=env_idle_minutes
+    )
     run = apply_runner_prune(plan) if confirmed and not dry_run else None
     payload = {**plan.to_dict(), "applied": run is not None, "run": run}
     click.echo(json.dumps(payload, indent=2) if as_json else _format(payload))
@@ -91,7 +102,7 @@ def _format(p: dict) -> str:
         job = " (running a job)" if r["busy"] else ""
         lines.append(
             f"  {r['work_dir']}: {len(r['candidates'])} stale, "
-            f"{r['kept_recent']} recent{job}"
+            f"{r['kept_recent']} recent, {len(r['environments'])} left-over .venv{job}"
         )
     for refusal in p["refusals"]:
         lines.append(f"  REFUSED: {refusal}")
@@ -103,7 +114,8 @@ def _format(p: dict) -> str:
         )
     elif p["ready"]:
         lines.append(
-            f"  {p['candidate_count']} stale checkouts (dry-run -- pass --yes to purge)"
+            f"  {p['candidate_count']} stale checkouts, {p['environment_count']} left-over "
+            ".venv (dry-run -- pass --yes to purge)"
         )
     return "\n".join(lines)
 

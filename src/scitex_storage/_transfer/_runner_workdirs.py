@@ -18,6 +18,13 @@ What is removed, all of these required:
   (cwd, root, exe, fd, mapping), nothing is mounted from it, and its own
   fsynced audit record is written BEFORE the first unlink.
 
+In a checkout that is too recent for that, the virtual environment a finished
+job left behind (``.venv``) goes alone, once nothing in it was modified for
+``env_idle_minutes``: the next job builds its own. A pool that tests every
+package daily never has a stale checkout, yet each keeps an environment of up
+to 7 GB (measured 2026-12-23 on scitex-compute-01: 51 of them, 133 GB, disk
+100% full, jobs failing with "No space left on device").
+
 A runner that is running a job is NOT skipped. It runs one job at a time, in
 one checkout, and that checkout is recent and held; its other checkouts are as
 unused as those of an idle runner. Skipping busy runners whole meant that a
@@ -46,6 +53,9 @@ from ._purge import PurgeRefusedError, _find_holders, _within, apply_purge, plan
 
 SCHEMA = "scitex-storage.runner-prune-log/v1"
 WORKER_NAMES = ("Runner.Worker",)
+#: What a job builds inside its checkout and the next job builds again.
+ENV_NAME = ".venv"
+DEFAULT_ENV_IDLE_MINUTES = 60.0
 
 
 @dataclass
@@ -59,6 +69,8 @@ class RunnerState:
     work_dir: str
     busy: list[str] = field(default_factory=list)
     candidates: list[WorkdirCandidate] = field(default_factory=list)
+    #: Left-over environments in checkouts that stay.
+    environments: list[WorkdirCandidate] = field(default_factory=list)
     kept_recent: int = 0
 
 
@@ -66,6 +78,7 @@ class RunnerState:
 class RunnerPrunePlan:
     roots: list[str]
     idle_days: float
+    env_idle_minutes: float = DEFAULT_ENV_IDLE_MINUTES
     runners: list[RunnerState] = field(default_factory=list)
     uninspectable_processes: int = 0
     refusals: list[str] = field(default_factory=list)
@@ -79,6 +92,7 @@ class RunnerPrunePlan:
             **asdict(self),
             "ready": self.ready,
             "candidate_count": sum(len(r.candidates) for r in self.runners),
+            "environment_count": sum(len(r.environments) for r in self.runners),
             "busy_runners": sum(1 for r in self.runners if r.busy),
         }
 
@@ -126,6 +140,16 @@ def _newest_mtime(root: Path) -> float:
     return newest
 
 
+def _environments(checkout: Path) -> list[Path]:
+    """``.venv`` folders of ``_work/<repo>`` and ``_work/<repo>/<repo>``."""
+    try:
+        inner = [c for c in sorted(checkout.iterdir()) if not c.is_symlink()]
+    except OSError:
+        inner = []
+    found = [folder / ENV_NAME for folder in (checkout, *inner)]
+    return [env for env in found if env.is_dir() and not env.is_symlink()]
+
+
 def _workers_by_work_dir(proc: Path) -> dict[str, list[str]]:
     """Map each runner's resolved ``_work`` to its live Runner.Worker processes."""
     out: dict[str, list[str]] = {}
@@ -153,13 +177,21 @@ def plan_runner_prune(
     roots: list[str],
     *,
     idle_days: float = 3.0,
+    env_idle_minutes: float = DEFAULT_ENV_IDLE_MINUTES,
     proc: Path = Path("/proc"),
     now: float | None = None,
 ) -> RunnerPrunePlan:
-    """Read-only: per runner, whether it is busy and which checkouts are stale."""
-    plan = RunnerPrunePlan(roots=[str(r) for r in roots], idle_days=idle_days)
+    """Read-only: per runner, whether it is busy, and what is stale in it."""
+    plan = RunnerPrunePlan(
+        roots=[str(r) for r in roots],
+        idle_days=idle_days,
+        env_idle_minutes=env_idle_minutes,
+    )
     if idle_days < 1:
         plan.refusals.append("--idle-days must be at least 1")
+    if env_idle_minutes < 10:
+        plan.refusals.append("--env-idle-minutes must be at least 10")
+    if plan.refusals:
         return plan
     work_dirs = find_work_dirs(plan.roots)
     if not work_dirs:
@@ -179,8 +211,14 @@ def plan_runner_prune(
             idle = (now - _newest_mtime(child)) / 86_400
             if idle >= idle_days:
                 state.candidates.append(WorkdirCandidate(str(child), round(idle, 1)))
-            else:
-                state.kept_recent += 1
+                continue
+            state.kept_recent += 1
+            for env in _environments(child):
+                idle = (now - _newest_mtime(env)) / 86_400
+                if idle * 1_440 >= env_idle_minutes:
+                    state.environments.append(
+                        WorkdirCandidate(str(env), round(idle, 2))
+                    )
         plan.runners.append(state)
     if plan.uninspectable_processes:
         plan.refusals.append(
@@ -204,6 +242,7 @@ def apply_runner_prune(
         "uid": os.getuid(),
         "roots": plan.roots,
         "idle_days": plan.idle_days,
+        "env_idle_minutes": plan.env_idle_minutes,
         "started_at": datetime.now(timezone.utc).isoformat(),
         "purged": [],
         "refused": [],
@@ -214,26 +253,38 @@ def apply_runner_prune(
         log.update(status="refused", refusals=plan.refusals)
         atomic_json(log_path, log)
         return {**log, "log_path": str(log_path)}
-    approved = {c.path for r in plan.runners for c in r.candidates}
-    fresh = plan_runner_prune(plan.roots, idle_days=plan.idle_days, proc=proc, now=now)
+    approved = {c.path for r in plan.runners for c in (*r.candidates, *r.environments)}
+    fresh = plan_runner_prune(
+        plan.roots,
+        idle_days=plan.idle_days,
+        env_idle_minutes=plan.env_idle_minutes,
+        proc=proc,
+        now=now,
+    )
     for runner in fresh.runners:
         if runner.busy:
             log["busy_runners"].append(
                 {"work_dir": runner.work_dir, "busy": runner.busy}
             )
-        for cand in runner.candidates:
+        for cand, limit_days, what in (
+            *((c, plan.idle_days, "checkout") for c in runner.candidates),
+            *(
+                (c, plan.env_idle_minutes / 1_440, "left-over environment")
+                for c in runner.environments
+            ),
+        ):
             if cand.path not in approved:
                 continue
             # Earlier purges in this loop take minutes; a job may have started.
             clock = time.time() if now is None else now
-            if (clock - _newest_mtime(Path(cand.path))) / 86_400 < plan.idle_days:
+            if (clock - _newest_mtime(Path(cand.path))) / 86_400 < limit_days:
                 log["refused"].append(
                     {"path": cand.path, "reason": "modified since it was planned"}
                 )
                 continue
             reason = (
-                f"stale CI runner checkout, unmodified for {cand.idle_days} days "
-                f"(>= {plan.idle_days}); the next job checks it out again"
+                f"stale CI runner {what}, unmodified for {cand.idle_days} days "
+                f"(>= {limit_days:.3g}); the next job makes it again"
             )
             purge = plan_purge(cand.path, reason=reason, confirm=cand.path, proc=proc)
             try:
