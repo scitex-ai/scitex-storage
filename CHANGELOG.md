@@ -7,6 +7,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`runners prune` also removes the `.venv` a finished CI job left behind** in a
+  checkout that is still recent, once it is untouched for `--env-idle-minutes`
+  (60). A pool that tests every package daily has no stale checkout, but each
+  keeps an environment of up to 7 GB; on one host 133 GB of them filled the disk.
+
 ## [0.13.2] - 2026-12-23
 
 ### Fixed

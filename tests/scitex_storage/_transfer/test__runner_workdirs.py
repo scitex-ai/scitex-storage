@@ -185,3 +185,71 @@ def test_apply_writes_purge_audit_for_each_deleted_checkout(runners, proc, home)
         all(Path(p["audit_log"]).exists() for p in run["purged"])
         and len(run["purged"]) == 1
     )
+
+
+@pytest.fixture
+def leftover(runners):
+    """A two-hour-old ``.venv`` in the checkout that was used today."""
+    env = runners / "r1" / "_work" / "new-repo" / "new-repo" / ".venv"
+    (env / "lib").mkdir(parents=True)
+    (env / "lib" / "big.so").write_bytes(b"x" * 4_096)
+    _age(env, 2 / 24)
+    return env
+
+
+def _environments(plan):
+    return [c.path for r in plan.runners for c in r.environments]
+
+
+def test_plan_finds_the_environment_a_job_left_in_a_recent_checkout(
+    leftover, runners, proc
+):
+    # Arrange
+    roots = [str(runners)]
+    # Act
+    plan = plan_runner_prune(roots, idle_days=3, proc=proc)
+    # Assert
+    assert _environments(plan) == [str(leftover)]
+
+
+def test_plan_keeps_an_environment_used_within_the_limit(leftover, runners, proc):
+    # Arrange
+    limit = 180
+    # Act
+    plan = plan_runner_prune([str(runners)], env_idle_minutes=limit, proc=proc)
+    # Assert
+    assert _environments(plan) == []
+
+
+def test_apply_removes_the_environment_and_keeps_its_checkout(
+    leftover, runners, proc, home
+):
+    # Arrange
+    plan = plan_runner_prune([str(runners)], idle_days=3, proc=proc)
+    # Act
+    apply_runner_prune(plan, proc=proc)
+    # Assert
+    assert (leftover.exists(), leftover.parent.exists()) == (False, True)
+
+
+def test_apply_keeps_the_environment_a_process_works_in(leftover, runners, proc, home):
+    # Arrange
+    child = subprocess.Popen(["sleep", "30"], cwd=leftover)
+    try:
+        plan = plan_runner_prune([str(runners)], proc=_with_pid(proc, child.pid))
+        # Act
+        apply_runner_prune(plan, proc=proc)
+        # Assert
+        assert leftover.exists()
+    finally:
+        child.kill()
+        child.wait()
+
+
+def test_plan_refuses_an_environment_limit_below_ten_minutes(runners, proc):
+    # Arrange
+    limit = 5
+    # Act
+    plan = plan_runner_prune([str(runners)], env_idle_minutes=limit, proc=proc)
+    # Assert
+    assert not plan.ready
