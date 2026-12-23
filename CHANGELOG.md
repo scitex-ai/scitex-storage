@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.3] - 2026-12-23
+
 ### Fixed
 
 - **`runners prune` also removes the `.venv` a finished CI job left behind** in a
