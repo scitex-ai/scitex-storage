@@ -91,6 +91,11 @@ def verb_argvs(rule: Rule, apply: bool) -> list[list[str]]:
                 "--min-idle",
                 str(o.get("min_idle", "24h")),
                 *(["--no-pr-check"] if o.get("no_pr_check") else []),
+                *(
+                    ["--pr-state-max-age", str(o["pr_state_max_age"])]
+                    if "pr_state_max_age" in o
+                    else []
+                ),
                 "--json",
                 *yes,
             ]

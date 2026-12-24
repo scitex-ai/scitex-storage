@@ -32,8 +32,12 @@ are finished. Dry-run by default; `--yes` acts; `--json` for machine output.
    (the `purge` holder scan). Processes that cannot be inspected (other users'
    processes, when not root) are a note; `--strict-holders` makes them a
    refusal.
-4. No open PR for the branch (`gh pr list`). When gh cannot answer, the whole
-   repository is refused (exit 18) unless `--no-pr-check`.
+4. No open PR for the branch (`gh pr list`). Every answer is stored with its
+   time. When gh cannot answer (a timer without a sign-in), the stored one counts
+   up to `--pr-state-max-age` (default 1 day; merged PRs are never taken from
+   it). Without one the whole repository is refused (exit 18) unless
+   `--no-pr-check`. `worktree store-pr-states ~/proj/*`, run once a day from a
+   signed-in session, keeps the timer supplied.
 5. Idle for `--min-idle` (default `2h`): max(last commit time, newest
    reflog entry, mtime of the gitdir `HEAD`). The index is never used, because
    `git status` rewrites it, nor the reflog's mtime, because `git gc` does.

@@ -83,7 +83,9 @@ def worktree_group() -> None:
             "worktree or anything nested beneath it. A worktree is removed only "
             "when ALL hold: clean `git status`; no commit outside --remote (or "
             "its branch's PR is merged); no process using it; no open PR (gh; "
-            "unknown PR state refuses the repo unless --no-pr-check); idle for "
+            "when GitHub cannot be asked, an answer stored by an earlier run counts "
+            "up to --pr-state-max-age; without one the repo is refused unless "
+            "--no-pr-check); idle for "
             "--min-idle (last commit / last reflog entry / gitdir HEAD, never the "
             "index); not locked; contains no other worktree or repository. "
             "Nested worktrees go first, so an emptied parent follows in the same "
@@ -148,6 +150,13 @@ def worktree_group() -> None:
     help="Do not refuse a repo whose PR state cannot be read.",
 )
 @click.option(
+    "--pr-state-max-age",
+    default="1d",
+    show_default=True,
+    help="When GitHub cannot be asked, use an answer stored by an earlier run up "
+    "to this age (0: never).",
+)
+@click.option(
     "--strict-holders",
     is_flag=True,
     help="Also refuse when some process could not be inspected.",
@@ -190,6 +199,7 @@ def reclaim_worktrees_cmd(
     remote,
     rescue,
     no_pr_check,
+    pr_state_max_age,
     strict_holders,
     allow_lost,
     size_timeout,
@@ -218,6 +228,7 @@ def reclaim_worktrees_cmd(
         rescue=tuple(rescue or section.get("rescue") or DEFAULT_RESCUE),
         remote=remote,
         pr_check=not no_pr_check,
+        pr_state_max_age=parse_duration(pr_state_max_age),
         strict_holders=strict_holders,
         allow_lost=allow_lost,
         size_timeout=size_timeout,
@@ -233,6 +244,49 @@ def reclaim_worktrees_cmd(
     if applied and applied["counts"]["failed"]:
         raise SystemExit(EXIT_REMOVAL_FAILED)
     if plan.refusals:
+        raise SystemExit(EXIT_REFUSED)
+
+
+@worktree_group.command(
+    "store-pr-states",
+    **spec_command_kwargs(
+        summary="Ask GitHub for open PRs and store the answers for later runs.",
+        description=(
+            "For each REPO, stores the branches with an open PR and the time of "
+            "the answer. A `worktree reclaim` that cannot ask GitHub, such as a "
+            "timer without a sign-in, then uses them up to --pr-state-max-age. "
+            "Run it from a session that is signed in to gh. Only branch names "
+            "are stored. `worktree reclaim` stores its answers too.",
+        ),
+        examples=(("{prog} worktree store-pr-states ~/proj/*", "one answer per repository"),),
+    ),
+)
+@click.argument("repos", nargs=-1, required=True, type=click.Path())
+@click.option("--json", "as_json", is_flag=True, help="Emit JSON instead of text.")
+@click.pass_context
+def store_pr_states_cmd(ctx, repos, as_json) -> None:
+    from .._transfer._worktree_git import gh_pr_state
+    from .._transfer._worktree_pr_states import store_pr_state
+
+    as_json = as_json or bool((ctx.find_root().obj or {}).get("as_json"))
+    rows = []
+    for repo in repos:
+        path = Path(repo).expanduser()
+        if not (path / ".git").exists():
+            continue  # `~/proj/*` also names plain folders
+        state = gh_pr_state(path)
+        if state.open is not None:
+            store_pr_state(path, state)
+        n = None if state.open is None else len(state.open)
+        rows.append({"repo": str(path), "open": n, "error": state.error})
+    failed = [r for r in rows if r["open"] is None]
+    if as_json:
+        click.echo(json.dumps({"repos": rows, "failed": len(failed)}, indent=2))
+    else:
+        for r in failed:
+            click.echo(f"  NOT STORED {r['repo']}: {r['error']}")
+        click.echo(f"  stored: {len(rows) - len(failed)} of {len(rows)} repositories")
+    if failed:
         raise SystemExit(EXIT_REFUSED)
 
 
