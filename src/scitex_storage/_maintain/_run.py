@@ -9,6 +9,7 @@ Each rule delegates to the verb that owns its guards and audit:
 * ``docker-reclaim``   -> ``docker reclaim --kind K --older-than-hours H``
 * ``images-prune``     -> ``images prune DIR --keep N``
 * ``runners-prune``    -> ``runners prune ROOT... --idle-days N``
+* ``cache-prune``      -> ``cache prune MANAGER`` for each installed manager
 
 Verbs run in-process through the same invoker as ``job run``, so a usage
 error in a policy is reported per rule instead of aborting the others. Every
@@ -162,6 +163,25 @@ def verb_argvs(rule: Rule, apply: bool) -> list[list[str]]:
                 "--json",
                 *yes,
             ]
+        ]
+    if rule.kind == "cache-prune":
+        from .._transfer._cache_prune import DEFAULT_OLDER_THAN_DAYS, is_installed
+
+        days = str(o.get("older_than_days", DEFAULT_OLDER_THAN_DAYS))
+        return [
+            [
+                "cache",
+                "prune",
+                manager,
+                "--older-than-days",
+                days,
+                "--reason",
+                f"maintain rule {rule.name}",
+                "--json",
+                *yes,
+            ]
+            for manager in o["managers"]
+            if is_installed(manager)
         ]
     raise ValueError(f"rule {rule.name}: {rule.kind} is not a delegating rule")
 

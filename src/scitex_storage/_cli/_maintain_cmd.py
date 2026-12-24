@@ -34,7 +34,7 @@ def maintenance_group() -> None:
             "or the built-in default), measures the watched filesystems (ok / "
             "warn at 15% free / critical at 5% by default), and runs every rule "
             "due at that level: expire idle cache/TMPDIR/scratchpad units, "
-            "worktree reclaim, docker reclaim, images prune, runners prune. Each "
+            "worktree reclaim, docker reclaim, images prune, runners prune, cache prune. Each "
             "deletion goes through the owning audited verb and its guards. Each "
             "rule's outcome is a step of the `maintain` job "
             "(runtime/jobs/maintain.json) for `alarm --job-status`. Dry-run by "
