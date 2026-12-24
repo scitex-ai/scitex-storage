@@ -7,6 +7,18 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-24
+
+### Added
+
+- Policy rule `worktree-reclaim` takes a `protect` list: whole repositories or single
+  worktrees that a clean-up never touches, patterns allowed.
+
+### Changed
+
+- An unknown key in a policy rule is an error. It was ignored in silence, so a rule
+  could look as if it protected something and did not.
+
 ## [0.15.0] - 2026-12-24
 
 ### Added

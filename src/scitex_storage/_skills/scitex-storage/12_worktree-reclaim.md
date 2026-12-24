@@ -109,3 +109,19 @@ summary = apply_worktree_reclaim(plan)  # re-checks, rescues, removes, audits
 
 `pr_lookup=lambda main_worktree: PrState(open=..., merged=...)` supplies PR
 state directly instead of querying gh (used by the tests).
+
+## Keep a repository or a worktree out of the scheduled clean-up
+
+In the policy rule (`~/.scitex/scitex-storage/policy.<host>.yaml`):
+
+```yaml
+  - name: worktrees
+    kind: worktree-reclaim
+    repos: [~/proj/*]
+    protect: [~/proj/raw-data*, ~/proj/app/.worktrees/live]
+```
+
+A key the rule does not know is an error. For one worktree, its owner can also run
+`git worktree lock PATH`; every run respects that, also one started by hand.
+An agent that is idle for longer than `min_idle` but may be resumed looks unused:
+lock its worktree.

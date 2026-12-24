@@ -82,6 +82,8 @@ rules:
     when: always
     min_idle: 24h
     repos: [~/proj/*]
+    # Never touched: whole repositories or single worktrees, patterns allowed.
+    # protect: [~/proj/raw-data*, ~/proj/app/.worktrees/live]
   # Docker: idle build cache always; dangling images and volumes at warn.
   - name: docker-build-cache
     kind: docker-reclaim
@@ -117,6 +119,25 @@ rules:
     idle_days: 2
     roots: [/scratch/$USER/runners]
 """
+
+
+#: What each kind of rule understands. Any other key is an error: a misspelt or
+#: unsupported key would otherwise be dropped in silence, and a wish such as
+#: "never remove these" would stand in the file without any effect.
+RULE_KEYS = {
+    "expire": {"idle_days", "paths"},
+    "worktree-reclaim": {
+        "repos",
+        "protect",
+        "min_idle",
+        "no_pr_check",
+        "pr_state_max_age",
+    },
+    "docker-reclaim": {"older_than_hours", "kinds"},
+    "images-prune": {"keep", "dirs"},
+    "runners-prune": {"idle_days", "roots"},
+    "stale-containers": {"older_than_days", "recent_hours", "names", "exclude"},
+}
 
 
 @dataclass
@@ -179,6 +200,15 @@ def parse_policy(text: str, source: str) -> Policy:
             raise ValueError(f"{source}: rule {name}: kind must be one of {KINDS}")
         if when not in WHEN:
             raise ValueError(f"{source}: rule {name}: when must be one of {WHEN}")
+        unknown = sorted(set(map(str, raw)) - RULE_KEYS[kind])
+        if unknown:
+            raise ValueError(
+                f"{source}: rule {name}: unknown key(s) {', '.join(unknown)}; "
+                f"{kind} understands {', '.join(sorted(RULE_KEYS[kind]))}"
+            )
+        for key in ("repos", "protect"):
+            if not isinstance(raw.get(key, []), list):
+                raise ValueError(f"{source}: rule {name}: {key} must be a list")
         rules.append(Rule(name=name, kind=kind, when=when, options=raw))
     watch = [str(Path(p).expanduser()) for p in (data.get("watch") or ["/"])]
     return Policy(

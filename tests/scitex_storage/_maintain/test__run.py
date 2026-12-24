@@ -8,8 +8,13 @@ import subprocess
 
 import pytest
 
-from scitex_storage._maintain._policy import parse_policy
-from scitex_storage._maintain._run import _all_repos_refused, measure, run_policy
+from scitex_storage._maintain._policy import Rule, parse_policy
+from scitex_storage._maintain._run import (
+    _all_repos_refused,
+    measure,
+    run_policy,
+    verb_argvs,
+)
 
 
 def test_measure_steps_to_critical(tmp_path):
@@ -134,3 +139,46 @@ def test_a_docker_reclaim_that_refused_is_a_failed_rule(
     assert (rule["ok"], "could not query docker" in rule["detail"]) == (False, True), (
         rule
     )
+
+
+@pytest.fixture
+def three_repos(tmp_path):
+    for name in ("app", "raw-a", "raw-b"):
+        subprocess.run(["git", "init", "-q", str(tmp_path / name)], check=True)
+    return tmp_path
+
+
+def _worktree_argv(root, protect):
+    rule = Rule("w", "worktree-reclaim", options={"repos": [f"{root}/*"], "protect": protect})
+    return verb_argvs(rule, apply=True)[0]
+
+
+def test_protected_repositories_are_not_even_opened(three_repos):
+    # Arrange
+    protect = [f"{three_repos}/raw-*"]
+    # Act
+    argv = _worktree_argv(three_repos, protect)
+    # Assert
+    assert argv[2 : argv.index("--min-idle")] == [str(three_repos / "app")]
+
+
+def test_a_protected_worktree_is_passed_on(three_repos):
+    # Arrange: it need not exist yet
+    live = f"{three_repos}/app/.worktrees/live"
+    # Act
+    argv = _worktree_argv(three_repos, [live])
+    # Assert
+    assert argv[argv.index("--protect") + 1] == os.path.realpath(live)
+
+
+def test_protecting_every_repository_leaves_nothing_to_run(three_repos):
+    # Arrange
+    rule = Rule(
+        "w",
+        "worktree-reclaim",
+        options={"repos": [f"{three_repos}/*"], "protect": [f"{three_repos}/*"]},
+    )
+    # Act
+    calls = verb_argvs(rule, apply=True)
+    # Assert
+    assert calls == []

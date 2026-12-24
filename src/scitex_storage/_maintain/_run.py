@@ -76,11 +76,32 @@ def _expand_all(patterns) -> list[str]:
     return out
 
 
+def _protected(entries) -> list[str]:
+    """A rule's ``protect`` list with its patterns filled in.
+
+    A name without a slash is a worktree's folder name and stays as it is; so
+    does a path that matches nothing now, because it may exist at the next run.
+    """
+    out: list[str] = []
+    for entry in map(str, entries or []):
+        if "/" not in entry:
+            out.append(entry)
+            continue
+        path = os.path.expandvars(os.path.expanduser(entry))
+        out += [os.path.realpath(p) for p in sorted(glob.glob(path)) or [path]]
+    return out
+
+
 def verb_argvs(rule: Rule, apply: bool) -> list[list[str]]:
     """The CLI invocations a delegating rule stands for."""
     o, yes = rule.options, (["--yes"] if apply else [])
     if rule.kind == "worktree-reclaim":
-        repos = [r for r in _expand_all(o.get("repos")) if os.path.isdir(f"{r}/.git")]
+        protect = _protected(o.get("protect"))
+        repos = [
+            r
+            for r in _expand_all(o.get("repos"))
+            if os.path.isdir(f"{r}/.git") and os.path.realpath(r) not in protect
+        ]
         if not repos:
             return []
         return [
@@ -90,6 +111,7 @@ def verb_argvs(rule: Rule, apply: bool) -> list[list[str]]:
                 *repos,
                 "--min-idle",
                 str(o.get("min_idle", "24h")),
+                *(arg for item in protect for arg in ("--protect", item)),
                 *(["--no-pr-check"] if o.get("no_pr_check") else []),
                 *(
                     ["--pr-state-max-age", str(o["pr_state_max_age"])]

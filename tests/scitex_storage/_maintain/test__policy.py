@@ -49,3 +49,21 @@ def test_inverted_levels_are_refused():
     # Assert
     with pytest.raises(ValueError, match="critical <= warn"):
         call()
+
+
+def test_a_key_the_rule_does_not_know_is_an_error():
+    # Arrange
+    text = "rules: [{name: w, kind: worktree-reclaim, repos: [~/proj/*], proteckt: [~/proj/a]}]"
+    # Act
+    # Assert
+    with pytest.raises(ValueError, match=r"unknown key\(s\) proteckt"):
+        parse_policy(text, "t")
+
+
+def test_a_protect_entry_that_is_no_list_is_an_error():
+    # Arrange
+    text = "rules: [{name: w, kind: worktree-reclaim, repos: [~/proj/*], protect: ~/proj/a}]"
+    # Act
+    # Assert
+    with pytest.raises(ValueError, match=r"protect must be a list"):
+        parse_policy(text, "t")
