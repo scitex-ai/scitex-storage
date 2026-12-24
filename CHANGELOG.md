@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-24
+
 ### Added
 
 - `alarm --mail-from critical`: a warning stays in the output and is not sent. A critical
