@@ -40,4 +40,6 @@ content versions that retain their source.
   git worktrees: gates, rescue of ignored files, audit
 - [13_release-swap.md](13_release-swap.md) — switch a dataset's served release
   (atomic symlink flip or record-only), audit, rollback, list
+- [14_reclaim-duplicates.md](14_reclaim-duplicates.md) — what `reclaim` checks before and
+  after a move; what makes a `find-duplicates` report complete
 - [20_env-vars.md](20_env-vars.md) — every supported env var

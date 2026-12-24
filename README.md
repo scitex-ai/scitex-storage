@@ -134,8 +134,8 @@ scitex-storage find-duplicates ~/proj/old-scan
 ```
 
 ```bash
-# Move a path ASIDE into a reversible archive instead of deleting it, so a
-# rough cleanup call costs a `reclaim-restore`, not lost data. Dry-run by
+# Move a path ASIDE into an archive. Completed runs can be reversed with
+# `reclaim-restore` using their recorded source paths. Dry-run by
 # default; --yes to act; `reclaim --status` shows the restore rate (the
 # accuracy metric). Default archive is an adjacent atomic `.old/<ts>/`
 # (tidies, doesn't free inodes); --archive-root on another filesystem frees
@@ -144,10 +144,23 @@ scitex-storage reclaim ./node_modules ./build --yes
 scitex-storage reclaim-restore 2026-0717-154500-123456   # undo a run
 ```
 
+Reclaim to another filesystem copies, hashes every entry on both sides, records
+the move, and only then removes the source. A failed, incomplete or mismatching
+copy is discarded and the source stays. What the archive's filesystem cannot hold
+(modes, owners, exact times, links, attributes on exFAT) is kept in the manifest
+and put back by `reclaim-restore`. A stopped copy starts again from zero; there is
+no resume. Hard links between two separately selected trees are copied twice.
+
+Every run is checked before its first move: sources and archives must not overlap,
+an archive name must be free, the source must be readable, the space must suffice,
+and a run ID is used once. These checks do not protect against another program
+changing the same paths at the same time.
+
 ```bash
 # Apply a YAML move plan to a whole tree (reorganize a folder). The plan is
-# SIMULATED in order, so the dry run is exactly what --yes does, including
-# merges into folders that already exist. Identical files at a destination are
+# SIMULATED in order, including merges into folders that already exist.
+# Execution still depends on filesystem state at apply time.
+# Identical files at a destination are
 # duplicates (source copy archived); different content is a CONFLICT and the
 # whole plan is refused untouched. Junk (~$ locks, :Zone.Identifier, .tmp,
 # .bak), drops and duplicates are archived under <root>/.old/relocate/<run>/,
@@ -165,6 +178,17 @@ scitex-storage relocate plan.yaml --root ~/proj/docs          # dry-run
 scitex-storage relocate plan.yaml --root ~/proj/docs --yes    # apply
 scitex-storage relocate-restore 2026-1116-093000-123456       # undo a run
 ```
+
+Planning conflicts refuse the whole relocation before its first move. Execution
+is not an atomic transaction: if a later operation fails, completed operations
+remain in place without automatic rollback. Normal exception handling writes an
+incomplete manifest of those completed operations. Inspect that manifest and the
+filesystem before using `relocate-restore`, which reverses only recorded
+operations and refuses to overwrite. An interrupted operation may need separate
+recovery; manifest-write failure and process crashes are not covered by this
+guarantee. Real partial-run and recorded-operation recovery controls live in
+`tests/integration/scitex_storage/_transfer/test_relocate_partial_run.py`, alongside
+the planning-conflict controls in `tests/scitex_storage/_transfer/test__relocate.py`.
 
 ## Verified local moves
 
@@ -420,6 +444,72 @@ Savings are conservative logical file bytes: hard-linked inodes are retained,
 missing names add no space, and filesystem compression/reflinks are not measured.
 See `tests/scitex_storage/_measure/test__duplicate_identity.py` for native
 link, inode and savings controls.
+
+A zero engine exit code alone does not establish a complete scan. Non-informational
+engine diagnostics (including unreadable-directory warnings) or a positive
+reported missing-file count raise an error; the CLI exits 1 without a successful
+JSON result, and the GUI shows the report as unavailable. Known timestamped
+`fclones` informational logs are accepted. Unknown diagnostics are conservatively
+refused. Skipped-file counts and explicit partial reports are not implemented.
+Owning protocol and CLI controls:
+`tests/integration/scitex_storage/_measure/test_engine_diagnostics.py`.
+
+With multiple roots, duplicate reports include a cross-root overlap matrix.
+For nested selected roots, each file belongs to the most specific canonical
+root; reversing parent/child arguments does not change the byte attribution.
+Rows and columns retain the requested root order. Owning controls:
+`tests/integration/scitex_storage/_measure/test_overlap_roots.py`.
+
+Use `--group-by parent` to distinguish copies in one immediate parent from
+copies across parents, or `--group-by top-level` to collect nested parents under
+each selected root's first child directory:
+
+```bash
+scitex-storage find-duplicates ~/proj/business --group-by parent --json
+scitex-storage find-duplicates dump-a dump-b --group-by top-level
+```
+
+Grouping retains the original content groups and adds `group_by` and
+`location_groups` to JSON only when requested. Each location group has a
+zero-based `group_index`, a `relationship` (`within-location` or
+`across-locations`), and sorted `locations` containing `directory` and `files`.
+Python callers can use `group_duplicates(groups, by="parent")` or
+`group_duplicates(groups, by="top-level", roots=roots)` after `find_duplicates`.
+The grouping helper checks file identity; it does not hash content again.
+Python callers can pass an absolute `time.monotonic()` `deadline` and a
+`cancelled` predicate (for example, `threading.Event.is_set`). Expiry or
+cancellation raises `TimeoutError` instead of returning partial location rows.
+Checks occur around metadata operations and group boundaries; they cannot
+interrupt an individual blocking filesystem call. Omitting these keywords
+preserves the existing grouping behavior. Owning budget controls:
+`tests/integration/scitex_storage/_measure/test_duplicate_grouping_budget.py`.
+
+Top-level ownership uses the most specific canonical selected root, independent
+of argument order. Files directly inside that root use the root itself as their
+location; deeper files use its first child directory. Directory aliases resolve
+to the same locations. Symlinks and repeated regular-file inodes do not become
+extra copies. Missing/uninspectable members fail rather than produce a partial
+breakdown; top-level members outside every selected root are refused.
+`--sizes-only` cannot be combined with `--group-by`: equal sizes do not establish
+equal content. Locations describe where copies are, without selecting a keeper
+or authorizing deletion, directory replacement or links. Owning controls:
+`tests/integration/scitex_storage/_measure/test_duplicate_locations.py` and
+`test_duplicate_locations_cli.py` in the same directory.
+
+The server-rendered Duplicates tab exposes the same parent/top-level grouping
+through its **Group paths by** selector. **Content groups** keeps the flat
+default. Updating this GET form preserves project scope and never resolves,
+deletes, moves or links files. The existing 50-group/10-path display limits and
+logical display paths apply to grouped reports. Grouping and savings checks
+cooperate with the scan budget inside the bounded worker; individual blocked
+filesystem calls remain an OS boundary. See `docs/gui-storage.md` for source
+contracts, qualification limits and owning controls. Availability in an
+installed/hosted service requires that service to adopt this source.
+
+The `--sizes-only` pre-pass reads metadata only. Entries that vanish during
+traversal are skipped. Other filesystem inspection errors propagate to Python
+callers; the CLI exits nonzero with a diagnostic on stderr. Owning controls:
+`tests/integration/scitex_storage/_measure/test_size_scan_errors.py`.
 
 Library callers can bound the actual hashing process with
 `find_duplicates(roots, timeout_s=60)`. A finite positive deadline kills and
