@@ -67,18 +67,17 @@ jobs:
 
   pytest-matrix:
     # Required-status-check context: "pytest-matrix / pytest-matrix-on-ubuntu-py<X.YY>"
-    uses: scitex-ai/.github/.github/workflows/pytest-matrix.yml@main
-    secrets: inherit
+    uses: scitex-ai/.github/.github/workflows/pytest-matrix.yml@189c5334e052ca2b117dd13932f4a989ecc0e1fb
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   import-smoke:
     # Required-status-check context: "import-smoke / import-smoke-on-ubuntu-py3-12"
-    uses: scitex-ai/.github/.github/workflows/import-smoke.yml@main
-    secrets: inherit
+    uses: scitex-ai/.github/.github/workflows/import-smoke.yml@189c5334e052ca2b117dd13932f4a989ecc0e1fb
 
   quality-audit:
     # Required-status-check context: "quality-audit / audit"
-    uses: scitex-ai/.github/.github/workflows/quality-audit.yml@main
-    secrets: inherit
+    uses: scitex-ai/.github/.github/workflows/quality-audit.yml@189c5334e052ca2b117dd13932f4a989ecc0e1fb
 
   rtd-sphinx-build:
     # Required-status-check context: "rtd-sphinx-build / docs-sphinx"
@@ -87,7 +86,6 @@ jobs:
     # fails startup against this caller's read-only scope. Re-pin when the org
     # ships a caller-permissions contract for the new jobs.
     uses: scitex-ai/.github/.github/workflows/rtd-sphinx-build.yml@8c646081e9f1352077d3d8674052cce7ec75a1b7
-    secrets: inherit
 
   # Keep the real integration suite on the admitted org runner workflow.
   # The pinned callee preserves fd/fclones installation and full pytest,
