@@ -77,6 +77,7 @@ allows a deletion. Run `validate-files DIR --out LIST`: it exits 0 only when eve
 file on disk is stored with the same sha256. Delete only paths with
 `"verified": true` whose sha256 on disk is still the listed one. Keep such originals
 in a repository without `prune`, and check the second copy with the same command.
+A file name that is not UTF-8 stops the check for the whole directory (rename it first).
 
 ## Status file and alarm
 
