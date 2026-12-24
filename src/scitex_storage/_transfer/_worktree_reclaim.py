@@ -9,7 +9,7 @@ gets lost, so a worktree is removed only when EVERY gate holds:
    is 0), or the branch's PR is merged (the branch itself is never deleted,
    so its commits stay reachable);
 3. no process has its cwd, root, executable, an open file or a mapping inside
-   it (the holder scan ``purge`` uses);
+   it, or names it in its search path (``PYTHONPATH``, ...) or arguments (the holder scan ``purge`` uses);
 4. the branch has no OPEN PR. When GitHub cannot be asked, an answer stored by an
    earlier run is used up to ``pr_state_max_age``; without one the repository is
    refused unless the caller disables the PR check;

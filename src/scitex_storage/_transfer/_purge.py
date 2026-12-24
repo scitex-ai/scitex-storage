@@ -11,7 +11,8 @@ the original for a retention window (``move``, ``sweep-restorable``).
   directory or an ancestor of it, and must not be a symlink;
 * no mount point may sit at or under it, in any mount namespace the caller
   can read, including bind mounts whose source lies inside it;
-* no process may hold it as cwd, root, executable, open file or mapping; a
+* no process may hold it as cwd, root, executable, open file or mapping, nor
+  name it in its search path (``PYTHONPATH``, ...) or start arguments; a
   process that cannot be inspected is a refusal, not an assumed "unused";
 * the walk never crosses into another filesystem;
 * an audit record is written and fsynced BEFORE the first unlink. If it
@@ -40,6 +41,7 @@ from socket import gethostname
 
 from ._archive_transport import _manifest_dir
 from ._durable import atomic_json
+from ._process_paths import argument_hits, own_ancestors, search_path_hits
 
 SCHEMA = "scitex-storage.purge-log/v1"
 
@@ -207,13 +209,15 @@ def _find_holders(path: Path, proc: Path) -> tuple[list[str], int]:
 
     Paths are compared as strings, and a process's cwd and root are also
     compared by (device, inode) up their ancestor chain, which catches
-    processes in another mount namespace (containerised agents).
+    processes in another mount namespace (containerised agents). A folder that
+    a process only names (search path, start argument) counts as held too.
     """
     target = str(path)
     target_id = _dir_identity(path)
     holders: list[str] = []
     uninspectable = 0
     me = os.getpid()
+    callers = own_ancestors()
     for entry in proc.iterdir():
         if not entry.name.isdigit() or int(entry.name) == me:
             continue
@@ -256,6 +260,14 @@ def _find_holders(path: Path, proc: Path) -> tuple[list[str], int]:
                 if len(parts) == 6 and _within(parts[5].strip(), target):
                     hits.append(f"map={parts[5].strip()}")
                     break
+        except PermissionError:
+            blocked = True
+        except OSError:
+            pass
+        try:
+            hits += search_path_hits(entry, target)
+            if int(entry.name) not in callers:
+                hits += argument_hits(entry, target)
         except PermissionError:
             blocked = True
         except OSError:

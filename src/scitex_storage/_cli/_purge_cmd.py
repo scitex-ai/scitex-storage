@@ -32,7 +32,7 @@ EXIT_REFUSED = 18
             "a stale cache). Refuses `/`, top-level paths, mount points, symlinks "
             "and the home directory; refuses when any mount (including a bind "
             "mount from inside PATH, in any mount namespace) or any process "
-            "(cwd, root, exe, open file, mapping) uses PATH, or when a process "
+            "(cwd, root, exe, open file, mapping, search path, argument) uses PATH, or when a process "
             "cannot be inspected. --confirm must repeat PATH exactly and --reason "
             "is required. With --yes it plans again, writes an fsynced audit "
             "record under ~/.scitex/scitex-storage/runtime/purge-logs/ before the "

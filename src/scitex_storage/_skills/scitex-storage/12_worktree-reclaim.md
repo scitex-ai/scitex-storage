@@ -28,8 +28,8 @@ are finished. Dry-run by default; `--yes` acts; `--json` for machine output.
 1. `git status --porcelain` is empty.
 2. `git rev-list --count HEAD --not --remotes=<remote>` is 0, or the branch has
    a merged PR. The branch is never deleted, so its commits stay reachable.
-3. No process has its cwd, root, executable, an open file or a mapping in it
-   (the `purge` holder scan). Processes that cannot be inspected (other users'
+3. No process has its cwd, root, executable, an open file or a mapping in it,
+   or names it in `PYTHONPATH`, `PATH`, ... or in its start arguments (the `purge` holder scan). Processes that cannot be inspected (other users'
    processes, when not root) are a note; `--strict-holders` makes them a
    refusal.
 4. No open PR for the branch (`gh pr list`). Every answer is stored with its
