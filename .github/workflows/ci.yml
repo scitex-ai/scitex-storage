@@ -87,13 +87,9 @@ jobs:
     # ships a caller-permissions contract for the new jobs.
     uses: scitex-ai/.github/.github/workflows/rtd-sphinx-build.yml@8c646081e9f1352077d3d8674052cce7ec75a1b7
 
-  # Keep the real integration suite on the admitted org runner workflow.
-  # The pinned callee preserves fd/fclones installation and full pytest,
-  # with membership/fork admission before native checkout.
-  # Qualified 2026-11-08 maintenance: bounded APT waits, job-owned downloads,
-  # isolated dev profile and required matching Chromium headless shell.
-  # This revision always runs the suite: an actor who is not on the list gets a
-  # GitHub-hosted runner. The one before skipped it, and stayed green, whenever
-  # an anonymous membership lookup had no clear answer.
+  # The whole suite with fd, fclones and the other programs it drives: the same
+  # file the release calls. The matrix above skips those tests.
   fd-fclones-integration:
-    uses: scitex-ai/.github/.github/workflows/fd-fclones-integration.yml@68e52b9831957de7043e0355f795e20b7f14af6a
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-tests.yml
