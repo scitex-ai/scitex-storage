@@ -12,6 +12,25 @@ More pages: [content versions](content-versions.md) (`versions`),
 `snapshot`, `worktree reclaim`, `release`, the safety contract and the
 environment variables.
 
+## Before you apply
+
+| Command | What it does to your files |
+|---|---|
+| `purge`, `retire`, `images prune`, `cache prune`, `docker reclaim`, `runners prune`, `sweep-restorable` | Deletes for good. |
+| `worktree reclaim` | Removes finished git worktrees. Ignored files are copied out only if they match the rescue list (default `GITIGNORED/**`); caches are deleted. |
+| `sweep` | Packs a folder into a tar and deletes the folder. The tar leaves out links to folders and empty folders, and is not compared with the originals. |
+| `archive`, `tier`, `move` | Keep the original on the same disk for seven days. The space comes back only when you then run `sweep-restorable --yes`, with `--verify-remote` after `archive` and `tier`. |
+
+Stop programs that write to a folder before you move it. Every move leaves a
+record under `~/.scitex/scitex-storage/runtime/`, which the restore commands
+read: keep that folder.
+
+## Remote hosts
+
+`archive`, `backup` and `tier` accept only a fixed list of host names in this
+release; `scitex-storage archive --help` shows it. Give your server one of these
+names as a `Host` in `~/.ssh/config`.
+
 ## CLI
 
 ```bash
@@ -129,7 +148,7 @@ scitex-storage restore SOURCE [--delete-remote] [--yes|-y] [--dry-run] [--json]
 | Flag | Default | Meaning |
 |---|---|---|
 | `SOURCE` | (required) | Directory to archive / the original path to restore to |
-| `--to` | (required, `archive` only) | One of the host names that `archive --help` lists. The list is fixed in this release; give your server one of these names as a `Host` in `~/.ssh/config` |
+| `--to` | (required, `archive` only) | One of the [fixed host names](#remote-hosts) |
 | `--remote-path` | mirrors `SOURCE` under `~/scitex-storage-archive` | Explicit remote path override |
 | `--exclude PATTERN` | — | Glob to exclude from the sync (repeatable) |
 | `--checksum` / `--no-checksum` | on | Let rsync compare every byte during the copy. The SHA-256 check of both sides after the copy always runs for `archive` |
