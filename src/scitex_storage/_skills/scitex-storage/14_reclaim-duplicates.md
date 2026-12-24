@@ -1,3 +1,11 @@
+---
+description: |
+  [TOPIC] scitex-storage reclaim checks and duplicate reports
+  [DETAILS] What `reclaim` refuses and compares before it removes a source,
+  how a run is restored, and how duplicate reports are made and read.
+tags: [scitex-storage-reclaim-duplicates]
+---
+
 # Reclaim checks and duplicate reports
 
 ## `reclaim PATH... [--archive-root DIR] --yes`
