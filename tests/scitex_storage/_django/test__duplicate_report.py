@@ -1,10 +1,15 @@
 """Scoped server-rendered grouping with actual SDK providers and fclones."""
 
+import shutil
 from types import SimpleNamespace
 
 import pytest
 from test_organize import _contents
 from test_organize import usage_scope as usage_scope
+
+requires_fclones = pytest.mark.skipif(
+    not shutil.which("fclones"), reason="requires native fclones"
+)
 
 
 @pytest.fixture
@@ -44,6 +49,7 @@ def _get(query):
     return response, contexts[0] if contexts else None
 
 
+@requires_fclones
 @pytest.mark.parametrize("by", ["", "parent", "top-level"])
 def test_grouping_retains_authorized_owner_and_display_paths(catalog, by):
     # Arrange
@@ -63,6 +69,7 @@ def test_grouping_retains_authorized_owner_and_display_paths(catalog, by):
     ) == (200, 1, 3, True, False, False, False)
 
 
+@requires_fclones
 @pytest.mark.parametrize("by", ["parent", "top-level"])
 def test_grouping_form_preserves_project_and_does_not_expand_scan(catalog, by):
     # Arrange
@@ -103,6 +110,7 @@ def test_invalid_grouping_is_a_bad_request(catalog):
     ) == (400, True)
 
 
+@requires_fclones
 def test_grouping_keeps_the_ten_path_display_limit(catalog):
     # Arrange
     root = catalog["alice"] / "paper"
@@ -122,6 +130,7 @@ def test_grouping_keeps_the_ten_path_display_limit(catalog):
     ) == (200, 15, 5, 10)
 
 
+@requires_fclones
 def test_grouping_keeps_the_fifty_group_display_limit(catalog):
     # Arrange
     root = catalog["alice"] / "paper"
@@ -142,6 +151,7 @@ def test_grouping_keeps_the_fifty_group_display_limit(catalog):
     ) == (200, 52, 50, True)
 
 
+@requires_fclones
 @pytest.mark.parametrize("by", ["parent", "top-level"])
 def test_grouping_does_not_follow_an_escaping_directory_link(catalog, by):
     # Arrange
@@ -163,6 +173,7 @@ def test_grouping_does_not_follow_an_escaping_directory_link(catalog, by):
     ) == (200, 1, 2, False)
 
 
+@requires_fclones
 @pytest.mark.parametrize("by", ["parent", "top-level"])
 def test_location_labels_are_html_escaped(catalog, by):
     # Arrange

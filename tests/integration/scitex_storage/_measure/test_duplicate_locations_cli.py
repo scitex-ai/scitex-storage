@@ -8,6 +8,10 @@ from click.testing import CliRunner
 
 from scitex_storage._cli import main
 
+requires_fclones = pytest.mark.skipif(
+    not shutil.which("fclones"), reason="requires native fclones"
+)
+
 
 @pytest.fixture
 def root(tmp_path):
@@ -19,6 +23,7 @@ def root(tmp_path):
     return tree
 
 
+@requires_fclones
 @pytest.mark.parametrize("by,counts", [("parent", [2, 1, 1]), ("top-level", [3, 1])])
 def test_native_cli_json_preserves_groups_and_adds_locations(root, by, counts):
     # Arrange
@@ -42,6 +47,7 @@ def test_native_cli_json_preserves_groups_and_adds_locations(root, by, counts):
     ) == (True, 0, 1, 4, by, "across-locations", counts)
 
 
+@requires_fclones
 def test_native_cli_text_describes_locations(root):
     # Arrange
     runner = CliRunner()
