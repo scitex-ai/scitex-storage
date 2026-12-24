@@ -4,6 +4,7 @@ turns a failed step into CRITICAL. Real files under a sandboxed $HOME."""
 import datetime
 import json
 import os
+import subprocess
 
 import pytest
 from click.testing import CliRunner
@@ -139,3 +140,39 @@ def test_alarm_folds_failed_job_into_critical(sandbox_home):
     # Assert
     rows = {r["mount"]: r["level"] for r in json.loads(result.output)["filesystems"]}
     assert rows[f"job:{path}"] == "critical"
+
+
+@pytest.fixture
+def failed_maintenance(sandbox_home):
+    """A maintenance run whose only rule fails: a real repository without a known PR state."""
+    repo, origin = sandbox_home / "one", sandbox_home / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+    subprocess.run(["git", "clone", "-q", str(origin), str(repo)], check=True)
+    policy = sandbox_home / "policy.yaml"
+    policy.write_text(
+        f"watch: [{sandbox_home}]\nrules:\n"
+        f"  - {{name: worktrees, kind: worktree-reclaim, repos: ['{repo}']}}\n"
+    )
+    status = sandbox_home / "status.json"
+    argv = ["job", "run", "--job", "m", "--step", "maintenance", "--status-file"]
+    verb = ["maintenance", "run", "--policy", str(policy)]
+    result = CliRunner().invoke(main, [*argv, str(status), "--", *verb])
+    return result, read_job_status(status)
+
+
+def test_a_failed_maintenance_keeps_its_exit_code(failed_maintenance):
+    # Arrange
+    result, _ = failed_maintenance
+    # Act
+    code = result.exit_code
+    # Assert
+    assert code == 23, result.output
+
+
+def test_the_alarm_names_the_rule_and_the_reason(failed_maintenance):
+    # Arrange
+    _, status = failed_maintenance
+    # Act
+    row = evaluate_job_status(status, label="m", now=NOW)
+    # Assert
+    assert "worktrees: worktree reclaim: all 1 repo(s) refused" in " ".join(row.reasons)

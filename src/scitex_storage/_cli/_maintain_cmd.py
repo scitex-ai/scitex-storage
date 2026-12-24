@@ -9,6 +9,7 @@ import json
 import click
 
 from ._compat import spec_command_kwargs, spec_group_kwargs
+from ._exits import ReasonedExit
 
 #: maintenance run ran and at least one due rule failed (recorded in the job status).
 EXIT_MAINTAIN_RULE_FAILED = 23
@@ -97,8 +98,12 @@ def maintain_cmd(
         click.echo(json.dumps(report, indent=2, default=str))
     else:
         click.echo(_human(report))
-    if any(r.get("ran") and not r.get("ok") for r in report["rules"]):
-        raise SystemExit(EXIT_MAINTAIN_RULE_FAILED)
+    failed = [r for r in report["rules"] if r.get("ran") and not r.get("ok")]
+    if failed:
+        raise ReasonedExit(
+            EXIT_MAINTAIN_RULE_FAILED,
+            "; ".join(f"{r['name']}: {r['detail']}" for r in failed),
+        )
 
 
 def _human(report: dict) -> str:

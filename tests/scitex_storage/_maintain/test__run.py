@@ -94,6 +94,18 @@ def test_a_reclaim_that_looked_somewhere_is_not_a_failure(payload):
     assert refused is None
 
 
+def test_a_reclaim_that_refused_every_repo_says_how_much_waits():
+    # Arrange
+    trees = [{"size_kb": 3 * 1024**2}, {"size_kb": None}]
+    output = json.dumps(
+        {"repos": ["/a"], "refusals": {"/a": "PR state unknown"}, "worktrees": trees}
+    )
+    # Act
+    refused = _all_repos_refused(output)
+    # Assert
+    assert "2 worktree(s), 3.0 GiB, not checked; PR state unknown" in refused
+
+
 @pytest.fixture
 def docker_out_of_reach(tmp_path):
     """The docker client is there, its daemon is not: the socket does not exist."""

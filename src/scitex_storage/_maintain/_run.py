@@ -154,7 +154,13 @@ def _all_repos_refused(output: str) -> str | None:
     if not refusals or len(refusals) < len(payload.get("repos") or []):
         return None
     why = " ".join(str(next(iter(refusals.values()))).split())
-    return f"all {len(refusals)} repo(s) refused, nothing could be removed: {why[:300]}"
+    trees = payload.get("worktrees") or []
+    size = sum(w.get("size_kb") or 0 for w in trees) / 1024**2
+    waiting = f"{len(trees)} worktree(s), {size:.1f} GiB, not checked; " if trees else ""
+    return (
+        f"all {len(refusals)} repo(s) refused, nothing could be removed: "
+        f"{waiting}{why[:300]}"
+    )
 
 
 def _docker_refusal(output: str) -> str | None:
