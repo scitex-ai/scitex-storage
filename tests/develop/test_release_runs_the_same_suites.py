@@ -1,23 +1,29 @@
-"""The release must run the very suite that CI ran, at the same pinned revision."""
+"""The release must run the very suites that CI ran."""
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
+
+import pytest
+import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 RELEASE = "pypi-publish-and-github-release-on-tag.yml"
 
 
-def _revisions(name: str) -> list[str]:
+def _called(name: str, job: str) -> str:
     text = (WORKFLOWS / name).read_text(encoding="utf-8")
-    return re.findall(r"uses: \S+/fd-fclones-integration\.yml@(\S+)", text)
+    return yaml.safe_load(text)["jobs"][job]["uses"]
 
 
-def test_ci_and_release_pin_the_same_fd_fclones_workflow():
+@pytest.mark.parametrize(
+    ("in_ci", "in_release"),
+    [("pytest-matrix", "test"), ("fd-fclones-integration", "integration")],
+)
+def test_ci_and_release_call_the_same_workflow_at_the_same_revision(in_ci, in_release):
     # Arrange
-    in_ci = _revisions("ci.yml")
+    ci = _called("ci.yml", in_ci)
     # Act
-    in_release = _revisions(RELEASE)
+    release = _called(RELEASE, in_release)
     # Assert
-    assert len(in_ci) == 1 and in_release == in_ci
+    assert release == ci

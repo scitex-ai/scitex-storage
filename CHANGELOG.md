@@ -7,6 +7,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- All tests of a release run on GitHub's machines, with the same programs as before (rsync, fd,
+  fclones, uv, npm, apptainer, a headless browser). The package is still built on our own machines,
+  and only after every test passed.
+
 ## [0.17.1] - 2026-12-25
 
 ### Added

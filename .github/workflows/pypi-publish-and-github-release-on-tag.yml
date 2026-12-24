@@ -95,24 +95,35 @@ jobs:
   # were green in ci.yml, and PyPI stayed at 0.6.11 for five weeks. Calling the
   # org workflows that ci.yml calls keeps "nothing is published until tests are
   # green on the tagged commit" and runs them where the system deps exist:
-  # pytest-matrix for the unit suite, the pinned fd-fclones-integration for the
-  # native integration suite. Both check out github.sha, the tagged commit, which
-  # build and publish then re-verify against the defining workflow.
+  # pytest-matrix for the unit suite, release-tests.yml for the whole suite with
+  # every external program. Both run on GitHub's machines, only read the repository
+  # and check out github.sha, the tagged commit, which build and publish then
+  # re-verify against the defining workflow.
   test:
     needs: [runner-admission, require-release-admission]
     if: ${{ needs.runner-admission.outputs.native_authorized == 'true' }}
     uses: scitex-ai/.github/.github/workflows/pytest-matrix.yml@189c5334e052ca2b117dd13932f4a989ecc0e1fb
+    permissions:
+      contents: read
+    with:
+      runs_on: '["ubuntu-latest"]'
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   integration:
     needs: [runner-admission, require-release-admission]
     if: ${{ needs.runner-admission.outputs.native_authorized == 'true' }}
-    uses: scitex-ai/.github/.github/workflows/fd-fclones-integration.yml@68e52b9831957de7043e0355f795e20b7f14af6a
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-tests.yml
 
   build:
     needs: [runner-admission, require-release-admission, test, integration]
-    if: ${{ needs.runner-admission.outputs.native_authorized == 'true' }}
+    # A failed, skipped or cancelled test is not a passed test.
+    if: >-
+      ${{ needs.runner-admission.outputs.native_authorized == 'true'
+          && needs.test.result == 'success'
+          && needs.integration.result == 'success' }}
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted","Linux","X64","scitex-ci"]') }}
     outputs:
       version: ${{ steps.ver.outputs.version }}

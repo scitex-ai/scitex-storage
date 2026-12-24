@@ -1,0 +1,74 @@
+name: release-tests
+
+# The whole suite with every external program it drives (rsync, fd, fclones, uv,
+# npm, apptainer, docker, a headless browser), on GitHub's machines. ci.yml and the
+# release call this same file, so a tag is tested by what tested its commit.
+#
+# It gets no secret, can only read the repository and keeps nothing: no artifact,
+# no output, no cache. tests/integration/test_release_workflow_contract.py holds this.
+on:
+  workflow_call: {}
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PYTHONNOUSERSITE: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The cache tests drive a real uv.
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.12.0"
+          enable-cache: false
+      # rsync, ssh, git, npm, gpg, openssl and docker are part of the machine.
+      - name: Install fd, fclones and apptainer
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          fetch() { # URL SHA256 FILE
+            curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors -o "$3" "$1" || {
+              echo "::error::Could not download $1 (network, not a failed test)."
+              exit 1
+            }
+            echo "$2  $3" | sha256sum -c -
+          }
+          fetch https://github.com/pkolaczk/fclones/releases/download/v0.35.0/fclones_0.35.0-1_amd64.deb \
+            e399b706e7d72c8c1bebf63f9558cd3bb4154b70a550d2fe679b833a60fe54c2 fclones.deb
+          fetch https://github.com/apptainer/apptainer/releases/download/v1.6.1/apptainer_1.6.1_amd64.deb \
+            e1354c1906e464874c569f1403d9cca52d9e829abd10238344910a4b493e3586 apptainer.deb
+          sudo apt-get update -y
+          sudo apt-get install -y fd-find ./fclones.deb ./apptainer.deb
+      - name: Require every program the suite drives
+        run: |
+          set -euo pipefail
+          for program in rsync ssh git fdfind fclones uv npm apptainer docker gpg openssl; do
+            command -v "$program" || { echo "::error::$program is missing"; exit 1; }
+          done
+      - name: Install scitex-storage[dev]
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/storage-python"
+          "$RUNNER_TEMP/storage-python/bin/python" -m pip install -e '.[dev]'
+          printf '%s\n' "$RUNNER_TEMP/storage-python/bin" >> "$GITHUB_PATH"
+      - name: Install the matching headless browser
+        run: |
+          set -euo pipefail
+          export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/storage-browsers"
+          python -m playwright install --only-shell chromium
+          shell=$(find "$PLAYWRIGHT_BROWSERS_PATH" -name chrome-headless-shell -type f)
+          test -x "$shell"
+          printf 'PLAYWRIGHT_BROWSERS_PATH=%s\nSCITEX_STORAGE_TEST_CHROMIUM=%s\n' \
+            "$PLAYWRIGHT_BROWSERS_PATH" "$shell" >> "$GITHUB_ENV"
+      # -rs lists every skipped test with its reason.
+      - name: Run the whole suite
+        run: pytest "$GITHUB_WORKSPACE/tests/" -q -rs
