@@ -7,6 +7,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`snapshot validate-files DIR --out LIST`** reads every file of a directory back
+  from the snapshot, compares its sha256 with the file on disk, and writes one line
+  per file with `verified` true or false. It is meant for the moment before originals
+  are deleted: `create` compares counts and `restore-test` proves a sample.
+
 ### Fixed
 
 - The fd/fclones test suite can no longer be skipped silently, in CI or before a

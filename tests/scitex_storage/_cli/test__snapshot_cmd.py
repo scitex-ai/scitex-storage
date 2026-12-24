@@ -222,6 +222,28 @@ def test_count_of_an_absent_path_exits_44(env):
     assert result.exit_code == EXIT_SNAPSHOT_COVERAGE, result.output
 
 
+def test_validate_files_lists_every_file_through_a_read_only_access(env):
+    # Arrange
+    _run(env, "init", "--yes")
+    _run(env, "create", env["source"], "--yes")
+    out = env["tmp"] / "list.jsonl"
+    # Act
+    _run(env, "--no-lock", "validate-files", env["source"], "--out", str(out))
+    # Assert
+    assert [json.loads(x)["verified"] for x in out.read_text().splitlines()] == [True]
+
+
+def test_validate_files_exits_44_when_a_file_is_not_stored(env):
+    # Arrange
+    _run(env, "init", "--yes")
+    _run(env, "create", env["source"], "--yes")
+    (env["tmp"] / "users" / "alice" / "later.txt").write_text("later")
+    # Act
+    result = _run(env, "validate-files", env["source"])
+    # Assert
+    assert result.exit_code == EXIT_SNAPSHOT_COVERAGE, result.output
+
+
 def test_create_json_reports_coverage(env):
     # Arrange
     _run(env, "init", "--yes")
