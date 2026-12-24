@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-25
+
 ### Added
 
 - *`snapshot prune --max-age-days N`* removes snapshots older than N days, whatever the counts
