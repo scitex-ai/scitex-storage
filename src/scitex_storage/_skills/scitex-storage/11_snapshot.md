@@ -30,6 +30,7 @@ Writes preview by default; `--yes` applies; `--dry-run` wins.
 | `copy --to R2 [--to-password-file] [--to-option]` | `restic copy`, then `check` R2 | (restic errors) |
 | `prune [--keep-last 3 --keep-daily 14 --keep-weekly 8 --keep-monthly 12] [--min-keep 3]` | `forget --dry-run` plan, then `forget --prune` | removing the newest snapshot; leaving < min-keep |
 | `validate [--read-data-subset 10%]` | `restic check` | |
+| `validate-files DIR [--snapshot ID] [--out LIST]` | read EVERY file of DIR back, sha256 against the disk; LIST has one JSON line per file with `verified` | a relative path, or one through a link |
 | `restore-test --scratch DIR [--sample 200] [--seed N] --yes` | restore a random tenant + sample, sha256 vs unchanged live files, `git fsck` restored repos; removes only its own marked scratch dir | |
 | `restore [SNAP] --target DIR [--include P] --yes` | restore with `--verify` | non-empty target (never overwrites) |
 | `status [--json]` / `mark-failed --detail TEXT [--stage unit]` / `mark-succeeded --detail TEXT [--stage unit]` | read / mark failure for systemd `OnFailure=` / mark success as the unit's last `ExecStart=` | |
@@ -37,7 +38,7 @@ Writes preview by default; `--yes` applies; `--dry-run` wins.
 Exit codes: 40 refused, 41 restic failed, 42 restore test failed, 43 snapshot
 incomplete (restic rc 3, or any `error` line restic reports: unreadable or
 skipped items), 44 coverage failed (the snapshot is short of the live sources,
-or `count` found a path absent/short). `--include` paths are
+`count` found a path absent/short, or `validate-files` a file not verified). `--include` paths are
 snapshot-internal (as `restic ls` prints them, i.e. absolute source paths).
 
 `snapshot --no-lock VERB` opens the repository without restic's lock files, for
@@ -68,6 +69,14 @@ drops EVERY file and restic still exits 0 (prod, 2026-12-05: 31,266 dirs, 0 of
   by more than `max(tolerance x live, 10 files / 64 MiB)` of the smaller live
   count -> exit 44, failed `create` stage. The per-source numbers are in
   `stages.create.coverage`, so `status` and the alarm show them.
+
+## Before deleting originals
+
+`create` allows a small shortfall and `restore-test` proves a sample, so neither
+allows a deletion. Run `validate-files DIR --out LIST`: it exits 0 only when every
+file on disk is stored with the same sha256. Delete only paths with
+`"verified": true` whose sha256 on disk is still the listed one. Keep such originals
+in a repository without `prune`, and check the second copy with the same command.
 
 ## Status file and alarm
 

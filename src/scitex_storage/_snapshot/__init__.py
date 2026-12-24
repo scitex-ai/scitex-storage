@@ -16,7 +16,8 @@ status file that ``alarm --snapshot-status`` reads without any credential.
 Modules: ``_restic`` (invocation), ``_status`` (status file, run logs),
 ``_create`` (init, plan/apply create), ``_maintain`` (copy, verify, prune),
 ``_restore`` (restore, restore test, status), ``_scope`` (mount scoping and
-the stat-only live count), ``_coverage`` (snapshot contents from ``restic ls``).
+the stat-only live count), ``_coverage`` (snapshot contents from ``restic ls``),
+``_files`` (every file read back and compared).
 """
 
 from ._coverage import (
@@ -35,6 +36,7 @@ from ._create import (
     init_repo,
     plan_create,
 )
+from ._files import FilesReport, stored_hashes, validate_files, write_list
 from ._maintain import (
     PrunePlan,
     RetentionPolicy,
@@ -71,6 +73,7 @@ __all__ = [
     "CoverageError",
     "CreatePlan",
     "CreateResult",
+    "FilesReport",
     "PathCount",
     "PrunePlan",
     "Repo",
@@ -96,6 +99,9 @@ __all__ = [
     "restore",
     "restore_test",
     "snapshot_counts",
+    "stored_hashes",
+    "validate_files",
     "verify_repo",
     "walk_source",
+    "write_list",
 ]
