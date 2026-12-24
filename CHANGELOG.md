@@ -7,6 +7,18 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-25
+
+### Added
+
+- *`snapshot prune --max-age-days N`* removes snapshots older than N days, whatever the counts
+  keep: the counts go by the snapshots that exist and promise no age. It is refused when the newest
+  snapshot itself is that old (the backups stopped).
+- *`snapshot prune --group-by host`* counts all snapshots of a host together. By default restic also
+  separates them by the list of folders, so after a folder was added the last snapshots of the old
+  list stayed for ever.
+- *`examples/systemd/`* holds the units and settings of the snapshot service.
+
 ## [0.17.0] - 2026-12-24
 
 **`sweep` and `reclaim` could lose data, up to and including 0.16.0. Please update.**

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from scitex_storage._snapshot import (
@@ -18,6 +20,8 @@ from scitex_storage._snapshot import (
     read_status,
     verify_repo,
 )
+
+from scitex_storage._snapshot._restic import run_restic
 
 from .conftest import capture
 
@@ -121,3 +125,69 @@ def test_apply_prune_removes_what_was_planned(source, repo):
     apply_prune(plan, repo, policy)
     # Assert
     assert plan_prune(repo, policy, min_keep=2).remove == []
+
+
+def _in_days(days):
+    return datetime.now(timezone.utc) + timedelta(days=days)
+
+
+def test_the_counts_alone_keep_a_snapshot_of_any_age(source, repo):
+    # Arrange
+    _snap(source, repo, n=3)
+    # Act
+    plan = plan_prune(repo, RetentionPolicy(), now=_in_days(400))
+    # Assert
+    assert len(plan.keep) == 3
+
+
+def test_max_age_removes_what_the_counts_keep(source, repo):
+    # Arrange: the first is taken long before the second.
+    _snap(source, repo, n=1)
+    run_restic(repo, ["rewrite", "--forget", "--new-time", "2020-01-01 00:00:00", "latest"])
+    _snap(source, repo, n=1)
+    policy = RetentionPolicy(max_age_days=75)
+    # Act
+    apply_prune(plan_prune(repo, policy, min_keep=1), repo, policy)
+    # Assert
+    assert [t[:4] for t in _times(repo)] == [str(datetime.now().year)]
+
+
+def test_a_newest_snapshot_beyond_the_age_is_refused(source, repo):
+    # Arrange: the backups stopped long ago.
+    _snap(source, repo, n=3)
+    # Act
+    plan = plan_prune(repo, RetentionPolicy(max_age_days=75), now=_in_days(80))
+    # Assert
+    assert "policy would remove the newest snapshot" in plan.refusals
+
+
+def test_a_new_folder_keeps_the_old_snapshots_for_ever_without_group_by(source, repo):
+    # Arrange
+    _snap(source, repo, n=1)
+    _one_with_another_folder(source, repo)
+    # Act
+    plan = plan_prune(repo, RetentionPolicy(keep_last=1, **ONLY_LAST), min_keep=1)
+    # Assert
+    assert len(plan.keep) == 2
+
+
+def test_group_by_host_counts_them_together(source, repo):
+    # Arrange
+    _snap(source, repo, n=1)
+    _one_with_another_folder(source, repo)
+    policy = RetentionPolicy(keep_last=1, group_by="host", **ONLY_LAST)
+    # Act
+    plan = plan_prune(repo, policy, min_keep=1)
+    # Assert
+    assert len(plan.keep) == 1
+
+
+def _one_with_another_folder(source, repo):
+    second = source.parent / "second"
+    second.mkdir()
+    (second / "a.txt").write_text("a")
+    apply_create(plan_create([str(source), str(second)], repo), repo)
+
+
+def _times(repo):
+    return [s["time"] for s in json.loads(run_restic(repo, ["snapshots", "--json"]).stdout)]
