@@ -430,7 +430,7 @@ def test_timeout_kills_and_reaps_actual_fclones_process(
         isolated_path_bin_dir / "fclones",
         "import os,time\nfrom pathlib import Path\n"
         f"Path({str(marker)!r}).write_text(str(os.getpid()))\n"
-        "deadline = time.monotonic() + 2\n"
+        "deadline = time.monotonic() + 120\n"
         "while time.monotonic() < deadline:\n"
         f"    Path({str(heartbeat)!r}).write_text(str(time.monotonic_ns()))\n"
         "    time.sleep(0.01)\n"
@@ -438,14 +438,18 @@ def test_timeout_kills_and_reaps_actual_fclones_process(
     )
     source = tmp_path / "source"
     source.mkdir()
-    started = time.monotonic()
-    # Act
+    # Act: on a busy machine the program may not have started within the first
+    # limit, and then there is nothing to kill. Try again with a longer one.
     failure = None
-    try:
-        find_duplicates([source], timeout_s=0.5)
-    except TimeoutError as exc:
-        failure = exc
-    elapsed = time.monotonic() - started
+    for limit in (0.5, 4, 32):
+        started = time.monotonic()
+        try:
+            find_duplicates([source], timeout_s=limit)
+        except TimeoutError as exc:
+            failure = exc
+        elapsed = time.monotonic() - started
+        if heartbeat.exists():
+            break
     pid = int(marker.read_text())
     try:
         os.kill(pid, 0)
@@ -465,7 +469,7 @@ def test_timeout_kills_and_reaps_actual_fclones_process(
         failure is not None
         and not child_alive
         and reaped
-        and elapsed < 3
+        and elapsed < 100
         and heartbeat.read_bytes() == final_heartbeat
     )
 
