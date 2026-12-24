@@ -61,6 +61,29 @@ def test_second_identical_warn_is_not_mailed(runner, tmp_path, mail):
     assert second["attempted"] is False
 
 
+def test_mail_from_critical_does_not_mail_a_warning(runner, tmp_path, mail):
+    # Arrange
+    quiet = ("--mail-from", "critical")
+    # Act
+    result = _payload(_run(runner, tmp_path, mail, *WARN_ARGS, *quiet))
+    # Assert
+    assert (result["level"], result["attempted"], len(result["quiet"])) == (
+        "warn",
+        False,
+        1,
+    )
+
+
+def test_mail_from_critical_mails_a_critical_disk(runner, tmp_path, mail):
+    # Arrange
+    quiet = ("--mail-from", "critical")
+    _run(runner, tmp_path, mail, *WARN_ARGS, *quiet)
+    # Act
+    result = _payload(_run(runner, tmp_path, mail, *CRIT_ARGS, *quiet))
+    # Assert
+    assert (result["level"], result["delivered"]) == ("critical", True)
+
+
 def test_warn_after_recovery_within_the_window_is_suppressed(runner, tmp_path, mail):
     # Arrange
     _run(runner, tmp_path, mail, *WARN_ARGS)

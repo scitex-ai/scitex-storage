@@ -49,6 +49,8 @@ class PushDecision:
     changes: list[str] = field(default_factory=list)
     #: Filesystems whose mail the repeat window held back.
     suppressed: list[str] = field(default_factory=list)
+    #: Filesystems that are alarming, but below the level that is mailed.
+    quiet: list[str] = field(default_factory=list)
     #: ``{key: {"announced": level|None, "sent_at": {level: epoch_s}}}``.
     #: Persist it only when the push was not refused, so a failed push is
     #: retried on the next gather instead of being remembered as told.
@@ -60,6 +62,8 @@ class PushDecision:
             return "; ".join(self.changes)
         if self.suppressed:
             return "repeat suppressed: " + "; ".join(self.suppressed)
+        if self.quiet:
+            return "not mailed: " + "; ".join(self.quiet)
         return "no per-filesystem transition"
 
 
@@ -81,6 +85,7 @@ def decide_filesystems(
     memory: dict | None,
     now_s: float,
     repeat_after_s: float = DEFAULT_REPEAT_AFTER_S,
+    mail_from: str = WARN,
 ) -> PushDecision:
     """Decide this gather's mail from per-filesystem memory. Pure.
 
@@ -101,12 +106,20 @@ def decide_filesystems(
       windowed like an alarm. Sustained blindness of a healthy filesystem
       stays the fleet-level streak rule's job.
 
+    ``mail_from=CRITICAL`` keeps a new WARN quiet: it is neither mailed nor
+    remembered as told, so its way back to OK is quiet too and WARN ->
+    CRITICAL is still a new alarm. The end of a mailed CRITICAL is said once,
+    at OK, also when it passes through WARN.
+
     A filesystem with no memory (first run, lost state) is announced if it
     is alarming: amnesia must never read as "nothing changed".
     """
+    if mail_from not in _ALARMING:
+        raise ValueError(f"mail_from must be one of {_ALARMING}, not {mail_from!r}")
     new = _copy_memory(memory)
     changes: list[str] = []
     suppressed: list[str] = []
+    quiet: list[str] = []
 
     for fs in alarm.filesystems:
         key = filesystem_key(fs)
@@ -126,6 +139,9 @@ def decide_filesystems(
                 continue
             if told_alarming and _RANK[level] < _RANK[told]:
                 entry["announced"] = level
+                continue
+            if _RANK[level] < _RANK[mail_from]:
+                quiet.append(f"{key} is {level} (mailed only from {mail_from})")
                 continue
             what = (
                 f"{key} escalated: {told} -> {level}"
@@ -148,7 +164,11 @@ def decide_filesystems(
         changes.append(what)
 
     return PushDecision(
-        send=bool(changes), changes=changes, suppressed=suppressed, memory=new
+        send=bool(changes),
+        changes=changes,
+        suppressed=suppressed,
+        quiet=quiet,
+        memory=new,
     )
 
 

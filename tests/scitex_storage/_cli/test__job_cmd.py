@@ -1,5 +1,5 @@
 """``job run`` records every step outcome, usage errors included; the alarm
-turns a failed step into CRITICAL. Real files under a sandboxed $HOME."""
+warns, and turns CRITICAL when a step keeps failing. Real files under a sandboxed $HOME."""
 
 import datetime
 import json
@@ -82,7 +82,7 @@ def test_job_run_records_success(sandbox_home):
     assert (result.exit_code, step["ok"]) == (0, True)
 
 
-def test_failed_step_is_critical(sandbox_home):
+def test_failed_step_warns(sandbox_home):
     # Arrange
     path = sandbox_home / "job.json"
     record_job_step(path, "tier", "sweep", False, "usage: bad --max-bytes")
@@ -90,7 +90,33 @@ def test_failed_step_is_critical(sandbox_home):
     # Act
     row = evaluate_job_status(read_job_status(path), label=str(path), now=NOW)
     # Assert
-    assert (row.level, row.mount) == ("critical", f"job:{path}")
+    assert (row.level, row.mount) == ("warn", f"job:{path}")
+
+
+def test_step_that_keeps_failing_turns_critical(sandbox_home):
+    # Arrange: the second failure is new, the first is what counts
+    path = sandbox_home / "job.json"
+    record_job_step(path, "tier", "sweep", False, "x")
+    status = read_job_status(path)
+    since = (NOW - datetime.timedelta(hours=60)).isoformat()
+    status["steps"]["sweep"]["failing_since"] = since
+    path.write_text(json.dumps(status))
+    record_job_step(path, "tier", "sweep", False, "x")
+    # Act
+    row = evaluate_job_status(read_job_status(path), label="j", now=NOW)
+    # Assert
+    assert row.level == "critical"
+
+
+def test_a_success_ends_the_time_of_failing(sandbox_home):
+    # Arrange
+    path = sandbox_home / "job.json"
+    for ok in (False, True, False):
+        record_job_step(path, "tier", "sweep", ok, "x")
+    # Act
+    step = read_job_status(path)["steps"]["sweep"]
+    # Assert
+    assert step["failing_since"] == step["at"]
 
 
 def test_later_success_clears_the_step(sandbox_home):
@@ -129,7 +155,7 @@ def test_missing_job_file_warns():
     assert row.level == "warn"
 
 
-def test_alarm_folds_failed_job_into_critical(sandbox_home):
+def test_alarm_folds_failed_job_into_a_warning(sandbox_home):
     # Arrange
     path = sandbox_home / "job.json"
     record_job_step(path, "tier", "sweep", False, "exit 2")
@@ -139,7 +165,7 @@ def test_alarm_folds_failed_job_into_critical(sandbox_home):
     result = CliRunner().invoke(main, argv)
     # Assert
     rows = {r["mount"]: r["level"] for r in json.loads(result.output)["filesystems"]}
-    assert rows[f"job:{path}"] == "critical"
+    assert rows[f"job:{path}"] == "warn"
 
 
 @pytest.fixture

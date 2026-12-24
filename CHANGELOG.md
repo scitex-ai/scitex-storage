@@ -7,6 +7,19 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-24
+
+### Added
+
+- `alarm --mail-from critical`: a warning stays in the output and is not sent. A critical
+  level is sent, and so is its recovery. The default is `warn`, as before.
+
+### Changed
+
+- A failed maintenance job is a warning. It becomes critical when it has failed without a
+  success in between for twice `--job-max-age-hours` (52 h by default). It was critical at
+  once and was mailed like a full disk. Failed backups stay critical at once.
+
 ## [0.15.2] - 2026-12-24
 
 ### Fixed

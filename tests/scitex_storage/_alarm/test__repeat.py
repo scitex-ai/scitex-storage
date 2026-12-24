@@ -4,6 +4,8 @@ Pure function, real data, no mocks: memory is a dict and the clock is a
 number passed in. One assertion per test (STX-TQ007).
 """
 
+import pytest
+
 from scitex_storage._alarm import (
     CRITICAL,
     OK,
@@ -251,6 +253,64 @@ def test_input_memory_is_not_mutated():
     decide_filesystems(_one(WARN), memory, T0)
     # Assert
     assert memory == _told(OK)
+
+
+def _course(*levels):
+    """What is mailed from critical on while one disk goes through ``levels``."""
+    memory, mails = {}, []
+    for hour, level in enumerate(levels):
+        decision = decide_filesystems(
+            _one(level), memory, T0 + hour * H, mail_from=CRITICAL
+        )
+        memory = decision.memory
+        mails.append(level if decision.send else None)
+    return mails
+
+
+def test_from_critical_a_warning_and_its_end_stay_quiet():
+    # Arrange
+    levels = (OK, WARN, WARN, OK)
+    # Act
+    mails = _course(*levels)
+    # Assert
+    assert mails == [None, None, None, None]
+
+
+def test_from_critical_the_step_up_from_a_quiet_warning_is_mailed():
+    # Arrange
+    levels = (OK, WARN, CRITICAL)
+    # Act
+    mails = _course(*levels)
+    # Assert
+    assert mails == [None, None, CRITICAL]
+
+
+def test_from_critical_a_mailed_alarm_gets_one_recovery_through_warn():
+    # Arrange
+    levels = (CRITICAL, WARN, OK, OK)
+    # Act
+    mails = _course(*levels)
+    # Assert
+    assert mails == [CRITICAL, None, OK, None]
+
+
+def test_a_quiet_warning_is_named_in_the_decision():
+    # Arrange
+    alarm = _one(WARN)
+    # Act
+    decision = decide_filesystems(alarm, {}, T0, mail_from=CRITICAL)
+    # Assert
+    assert decision.reason == f"not mailed: {KEY} is warn (mailed only from critical)"
+
+
+def test_mailing_from_ok_is_refused():
+    # Arrange
+    alarm = _one(WARN)
+    # Act
+    refused = pytest.raises(ValueError, match="mail_from")
+    # Assert
+    with refused:
+        decide_filesystems(alarm, {}, T0, mail_from=OK)
 
 
 # EOF

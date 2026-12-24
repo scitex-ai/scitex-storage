@@ -11,7 +11,8 @@ in a job status file (``scitex-storage job run`` writes it, catching usage
 errors too), and ``alarm --job-status FILE`` judges that file exactly as
 ``--snapshot-status`` judges a backup:
 
-* any step whose latest run failed            -> CRITICAL
+* any step whose latest run failed            -> WARN; failing without a
+  success in between for twice ``max_age_hours`` -> CRITICAL
 * no run of any step within ``max_age_hours``  -> WARN; twice that -> CRITICAL
 * missing / unreadable file                   -> WARN (the job may not have
   run yet on a fresh install; it escalates through the age rule as soon as a
@@ -76,9 +77,14 @@ def record_job_step(
         status["job"] = job
         status["host"] = socket.gethostname()
         status["updated_at"] = now
-        status.setdefault("steps", {})[step] = {
+        steps = status.setdefault("steps", {})
+        before = steps.get(step)
+        failing = isinstance(before, dict) and not before.get("ok", False)
+        since = (before.get("failing_since") or before.get("at")) if failing else now
+        steps[step] = {
             "ok": bool(ok),
             "at": now,
+            "failing_since": None if ok else since,
             "detail": str(detail)[:500],
             "via": "systemd" if os.environ.get("INVOCATION_ID") else "cli",
             **facts,
@@ -140,10 +146,13 @@ def evaluate_job_status(
         if age is not None and (newest is None or age < newest):
             newest = age
         if not verdict.get("ok", False):
+            failing = _age_hours(verdict.get("failing_since"), now) or 0.0
+            for_long = failing > 2 * max_age_hours
             escalate(
-                CRITICAL,
-                f"{status.get('job', 'job')} step {name} failed: "
-                f"{verdict.get('detail', '')}"[:300],
+                CRITICAL if for_long else WARN,
+                f"{status.get('job', 'job')} step {name} failed"
+                + (f" for {failing:.0f} h" if for_long else "")
+                + f": {verdict.get('detail', '')}"[:300],
             )
     if newest is None:
         escalate(CRITICAL, "no job step recorded")

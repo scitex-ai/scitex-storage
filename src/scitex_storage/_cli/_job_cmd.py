@@ -39,7 +39,8 @@ def job_group() -> None:
             "Runs `scitex-storage ARGS...` in-process and records the outcome "
             "(usage errors included) under --step in the job status file, "
             "then exits with the verb's own exit code. Point "
-            "`alarm --job-status FILE` at the file: a failed step is CRITICAL."
+            "`alarm --job-status FILE` at the file: a failed step is WARN, "
+            "CRITICAL if it keeps failing."
         ),
         examples=(
             (
