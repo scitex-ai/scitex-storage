@@ -7,6 +7,22 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-24
+
+**Two ways `reclaim` could lose data, up to and including 0.16.0. Please update.**
+
+- *To another filesystem* (`--archive-root` on another disk), it deleted the original
+  without comparing the content of the copy. From 0.7.2 on it compared the number of
+  entries and the total size; before that, nothing. `reclaim-restore` back across
+  filesystems compared nothing. A copy damaged on the way was therefore not noticed.
+- *Two files with the same name in one run* and one `--archive-root`: the second replaced
+  the first in the archive, and the first was lost. This happened within one filesystem
+  as well.
+
+Any other reclaim within one filesystem, which is the default, is a rename and was not
+affected. This update does not check archives made earlier. Where the original still
+exists elsewhere, `verify-content SRC DST` compares the two.
+
 ### Added
 
 - `cache prune uv|pip|npm|apptainer --reason TEXT [--yes]`: runs the package manager's own
