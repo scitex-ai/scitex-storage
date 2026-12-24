@@ -5,7 +5,7 @@ import pytest
 from scitex_storage._maintain._policy import DEFAULT_POLICY, load_policy, parse_policy
 
 
-def test_default_policy_parses_with_every_kind():
+def test_default_policy_parses_with_every_kind_but_the_optional_one():
     # Arrange
     text = DEFAULT_POLICY
     # Act

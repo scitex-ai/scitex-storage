@@ -209,7 +209,8 @@ def apply_prune(plan: PrunePlan) -> ApplyResult:
 
     1. Re-checks it is still a plain (non-symlink) file — raises rather
        than removing anything that changed shape since the plan was
-       computed (e.g. became a symlink).
+       computed (e.g. became a symlink, was written again under the same
+       name, or became the target of a link).
     2. Checks ``/proc`` for any process with it currently open — if any
        are found, the candidate is skipped (not unlinked, not raised) and
        recorded in ``ApplyResult.skipped_in_use`` so the caller can report
@@ -224,6 +225,17 @@ def apply_prune(plan: PrunePlan) -> ApplyResult:
             raise FileExistsError(
                 f"refusing to remove {c.path}: no longer a plain file "
                 "(changed since the plan was computed?)"
+            )
+        now = c.path.lstat()
+        if (now.st_size, now.st_mtime) != (c.size, c.mtime):
+            raise FileExistsError(
+                f"refusing to remove {c.path}: its content changed since the "
+                "plan was computed"
+            )
+        if c.path in _referenced_targets(plan.directory):
+            raise FileExistsError(
+                f"refusing to remove {c.path}: a link points to it since the "
+                "plan was computed"
             )
         pids = _pids_with_open_fd(c.path)
         if pids:

@@ -23,6 +23,8 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ._content_verify import digest_file
+
 DEFAULT_RESCUE: tuple[str, ...] = ("GITIGNORED/**",)
 
 #: Directories a tool rebuilds by itself. Anything else that git ignores may be
@@ -159,7 +161,7 @@ def inventory(worktree: Path, entries, patterns, skip=()) -> IgnoredInventory:
 
 
 def rescue(worktree: Path, rel_paths, destination: Path) -> list[str]:
-    """Copy ``rel_paths`` under ``destination``; symlinks stay symlinks."""
+    """Copy ``rel_paths`` under ``destination`` and compare; symlinks stay symlinks."""
     copied: list[str] = []
     for rel in rel_paths:
         source = worktree / rel
@@ -169,6 +171,8 @@ def rescue(worktree: Path, rel_paths, destination: Path) -> list[str]:
             os.symlink(os.readlink(source), target)
         elif source.is_file():
             shutil.copy2(source, target, follow_symlinks=False)
+            if digest_file(str(source)) != digest_file(str(target)):
+                raise OSError(f"the copy of {source} differs from it")
         else:
             continue  # vanished, or a socket/fifo: nothing to copy
         copied.append(rel)

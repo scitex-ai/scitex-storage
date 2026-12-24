@@ -2,6 +2,7 @@
 
 import json
 import os
+import stat
 import time
 
 import pytest
@@ -196,6 +197,22 @@ def test_cli_sweep_status_json_reports_swept_entries(tmp_path):
     result = runner.invoke(main, ["sweep-status", str(tmp_path), "--json"])
     # Assert
     assert len(json.loads(result.output)["swept"]) == 1
+
+
+@pytest.mark.requires_fd
+def test_cli_sweep_says_in_one_line_why_a_folder_was_kept(tmp_path, slurm_job):
+    # Arrange
+    hog = _hog(tmp_path, "hog", n_files=20)
+    os.mknod(hog / "service.sock", stat.S_IFSOCK | 0o600)
+    os.utime(hog / "service.sock", (0, 0))
+    args = ["sweep", str(tmp_path), "--threshold-files", "10"]
+    # Act
+    result = CliRunner().invoke(main, [*args, "--apply", "--confirm", "hog"])
+    # Assert
+    assert result.output == (
+        f"Error: {hog} was not swept: a tar cannot hold the socket or device "
+        f"{hog / 'service.sock'}.\n"
+    )
 
 
 # EOF

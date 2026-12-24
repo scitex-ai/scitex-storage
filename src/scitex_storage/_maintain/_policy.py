@@ -39,6 +39,7 @@ KINDS = (
     "images-prune",
     "runners-prune",
     "stale-containers",
+    "cache-prune",
 )
 WHEN = ("always", "warn", "critical")
 
@@ -46,7 +47,7 @@ DEFAULT_POLICY = """\
 # scitex-storage maintain policy (per host).
 # Save as ~/.scitex/scitex-storage/policy.<short-hostname>.yaml and edit.
 # Every deletion goes through an audited scitex-storage verb (purge, worktree
-# reclaim, docker reclaim, images prune, runners prune) with its own guards:
+# reclaim, docker reclaim, images prune, runners prune, cache prune) with its own guards:
 # nothing held by a process, nothing with unpushed git work, no live
 # database (PG_VERSION), no keys. Research data is never a target: `expire`
 # refuses anything under ~/proj that is not inside a .worktrees directory.
@@ -95,6 +96,13 @@ rules:
     when: warn
     older_than_hours: 24
     kinds: [images, volumes]
+  # Package-manager caches, by the manager's own command: off unless the owner
+  # of the machine enables it here. Any of uv, npm, apptainer; pip empties its
+  # whole cache. A manager that is not installed is skipped.
+  # - name: package-caches
+  #   kind: cache-prune
+  #   when: warn
+  #   managers: [uv]
   # Versioned image directories: newest 3 per directory plus any in use.
   - name: images
     kind: images-prune
@@ -137,6 +145,7 @@ RULE_KEYS = {
     "images-prune": {"keep", "dirs"},
     "runners-prune": {"idle_days", "roots"},
     "stale-containers": {"older_than_days", "recent_hours", "names", "exclude"},
+    "cache-prune": {"managers", "older_than_days"},
 }
 
 
@@ -179,6 +188,19 @@ def load_policy(explicit: str | None = None) -> Policy:
     return parse_policy(DEFAULT_POLICY, "built-in default")
 
 
+def _check_managers(managers, where: str) -> None:
+    from .._transfer._cache_prune import MANAGERS
+
+    if not isinstance(managers, list) or not managers:
+        raise ValueError(f"{where}: managers must be a list, e.g. [uv]")
+    unknown = sorted(set(map(str, managers)) - set(MANAGERS))
+    if unknown:
+        raise ValueError(
+            f"{where}: unknown manager(s) {', '.join(unknown)}; "
+            f"known: {', '.join(MANAGERS)}"
+        )
+
+
 def parse_policy(text: str, source: str) -> Policy:
     data = yaml.safe_load(text) or {}
     if not isinstance(data, dict):
@@ -209,6 +231,8 @@ def parse_policy(text: str, source: str) -> Policy:
         for key in ("repos", "protect"):
             if not isinstance(raw.get(key, []), list):
                 raise ValueError(f"{source}: rule {name}: {key} must be a list")
+        if kind == "cache-prune":
+            _check_managers(raw.get("managers"), f"{source}: rule {name}")
         rules.append(Rule(name=name, kind=kind, when=when, options=raw))
     watch = [str(Path(p).expanduser()) for p in (data.get("watch") or ["/"])]
     return Policy(
