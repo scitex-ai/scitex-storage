@@ -7,6 +7,18 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-24
+
+### Fixed
+
+- **A folder that a process uses only by name counts as in use.** A service started with
+  `PYTHONPATH=<worktree>/src` keeps no open file and no working directory there, so
+  `worktree reclaim` removed a worktree from under two running services. The holder check
+  of every deleting command now also reads the search-path variables (`PYTHONPATH`,
+  `PATH`, `VIRTUAL_ENV`, `NODE_PATH`, ...) and the start arguments of each process. Only
+  the variable's name and the matching folder are reported, no other content of the
+  environment.
+
 ## [0.15.1] - 2026-12-24
 
 ### Added

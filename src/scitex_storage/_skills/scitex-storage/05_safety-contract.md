@@ -125,11 +125,11 @@ investigation, even when the manual opt-in is supplied.
 
 10. Purge (`purge PATH --confirm PATH --reason TEXT --yes`) deletes a tree
     with no copy that needs none. It is the only verb that does, so it has no
-    content check and instead refuses: `/`, top-level paths, mount points,
+    content check; it refuses: `/`, top-level paths, mount points,
     symlinks, non-canonical paths, $HOME and its ancestors; any
-    mount at or under PATH or bind mount whose source is inside it, in every
-    readable mount namespace; any process holding PATH as cwd, root, exe, open
-    file or mapping; and any process or mount table it could not inspect (run
+    mount at or under PATH or bind mount from inside it, in every
+    readable mount namespace; any process with PATH as cwd, root, exe, open
+    file, mapping, search path or argument; and any process or mount table it could not inspect (run
     as root to measure "unused"). The walk never crosses filesystems. `--yes`
     re-plans, writes an fsynced audit to `runtime/purge-logs/` before the first
     unlink (no audit, no delete), then records `free_bytes_before`/`after` and
