@@ -14,6 +14,11 @@ versions follow [Semantic Versioning](https://semver.org/).
   per file with `verified` true or false. It is meant for the moment before originals
   are deleted: `create` compares counts and `restore-test` proves a sample.
 
+### Fixed
+
+- The fd/fclones test suite can no longer be skipped silently, in CI or before a
+  release: the pinned shared workflow now always runs it.
+
 ## [0.13.3] - 2026-12-23
 
 ### Fixed

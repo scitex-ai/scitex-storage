@@ -94,6 +94,8 @@ jobs:
   # with membership/fork admission before native checkout.
   # Qualified 2026-11-08 maintenance: bounded APT waits, job-owned downloads,
   # isolated dev profile and required matching Chromium headless shell.
-  # The original repository-specific admission gate remains intact.
+  # This revision always runs the suite: an actor who is not on the list gets a
+  # GitHub-hosted runner. The one before skipped it, and stayed green, whenever
+  # an anonymous membership lookup had no clear answer.
   fd-fclones-integration:
-    uses: scitex-ai/.github/.github/workflows/fd-fclones-integration.yml@8e57b1ddc49e22d5f8ad2344aba7764fff70b9fd
+    uses: scitex-ai/.github/.github/workflows/fd-fclones-integration.yml@68e52b9831957de7043e0355f795e20b7f14af6a
