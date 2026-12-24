@@ -7,6 +7,7 @@ testing seam -- verified against its real call convention:
 no network or real SSH config is needed to exercise these code paths.
 """
 
+import hashlib
 import json
 import os
 import stat
@@ -1602,3 +1603,46 @@ def test_iter_manifests_skips_unreadable_files(tmp_path, sandbox_home):
     found = iter_manifests()
     # Assert
     assert len(found) == 1
+
+
+@pytest.mark.requires_fd
+def test_deleting_the_source_is_refused_when_exclude_left_something_out(
+    tmp_path, sandbox_home
+):
+    # Arrange
+    source = tmp_path / "source"
+    _touch(source / "a.bin")
+    _touch(source / "only-here.tmp")
+    plan = plan_archive(source, "nas")
+    # Act
+    try:
+        apply_archive(
+            plan,
+            exclude=("*.tmp",),
+            retire_source=False,
+            runner=_ExcludingRunner(source / "a.bin"),
+        )
+    except ArchiveNotVerifiedError:
+        pass
+    # Assert
+    assert (source / "only-here.tmp").exists()
+
+
+class _ExcludingRunner(_FakeRunner):
+    """A destination that received exactly one file."""
+
+    def __init__(self, sent):
+        super().__init__(returncode=0)
+        self.sent = sent
+
+    def __call__(self, cmd, **kwargs):
+        self.calls.append(cmd)
+        if _looks_like_digest(cmd):
+            digest = hashlib.sha256(self.sent.read_bytes()).hexdigest()
+            return _FakeCompletedProcess(0, f"{digest}  ./{self.sent.name}\n", "")
+        if _looks_like_tally(cmd):
+            return _FakeCompletedProcess(0, f"1\n{self.sent.stat().st_size}\n", "")
+        return _FakeCompletedProcess(0, "", "")
+
+
+# EOF

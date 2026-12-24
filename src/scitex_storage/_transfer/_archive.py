@@ -476,6 +476,12 @@ def apply_archive(
         elif is_file:
             os.unlink(plan.source)
         else:
+            whole = _source_manifest(plan, ())
+            if not verify_content(baseline, whole).may_remove_source:
+                raise ArchiveNotVerifiedError(
+                    f"{plan.source} holds entries that `exclude` kept out of the "
+                    f"copy; source left intact."
+                )
             shutil.rmtree(plan.source)
     return manifest
 

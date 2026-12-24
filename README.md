@@ -100,8 +100,7 @@ flowchart LR
 
 > **These delete for good:** `purge`, `retire`, `images prune`, `cache prune`,
 > `docker reclaim`, `runners prune`, `sweep-restorable`. **`sweep`** replaces a
-> folder by a tar **without links to folders and empty folders**, and does not
-> compare the two. Read [Before you apply](docs/cli.md#before-you-apply) first.
+> folder by a tar, after comparing the two. Read [Before you apply](docs/cli.md#before-you-apply) first.
 
 ## Four Interfaces
 

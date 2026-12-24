@@ -1,6 +1,9 @@
 """Tests for the rescue-list matcher and the ignored-file inventory."""
 
 import os
+from pathlib import Path
+
+import pytest
 
 from scitex_storage._transfer._worktree_rescue import inventory, matches, rescue
 
@@ -83,6 +86,24 @@ def test_lost_summary_counts_files_per_entry(tmp_path):
     inv = inventory(tmp_path, ["build/"], ["GITIGNORED/**"])
     # Assert
     assert inv.lost_summary() == ["build/ (2 files)"]
+
+
+@pytest.fixture
+def changing_folder():
+    # A kernel folder whose file uuid reads differently every time.
+    folder = Path("/proc/sys/kernel/random")
+    if not (folder / "uuid").exists():
+        pytest.skip("needs a Linux /proc")
+    return folder
+
+
+def test_a_rescued_copy_that_differs_is_refused(tmp_path, changing_folder):
+    # Arrange
+    out = tmp_path / "out"
+    # Act
+    # Assert
+    with pytest.raises(OSError, match="differs"):
+        rescue(changing_folder, ["uuid"], out)
 
 
 # EOF

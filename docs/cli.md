@@ -18,7 +18,7 @@ environment variables.
 |---|---|
 | `purge`, `retire`, `images prune`, `cache prune`, `docker reclaim`, `runners prune`, `sweep-restorable` | Deletes for good. |
 | `worktree reclaim` | Removes finished git worktrees. Ignored files are copied out only if they match the rescue list (default `GITIGNORED/**`); caches are deleted. |
-| `sweep` | Packs a folder into a tar and deletes the folder. The tar leaves out links to folders and empty folders, and is not compared with the originals. |
+| `sweep` | Packs a folder into a tar, compares the two, and deletes the folder. The tar does not hold extended attributes and ACLs. |
 | `archive`, `tier`, `move` | Keep the original on the same disk for seven days. The space comes back only when you then run `sweep-restorable --yes`, with `--verify-remote` after `archive` and `tier`. |
 
 Stop programs that write to a folder before you move it. Every move leaves a
@@ -113,10 +113,14 @@ be set) — tarring reads file content and the cleanup is a heavy metadata
 op, both unwelcome on a login node. Submit via `sbatch` or
 `srun --overlap --jobid=<held-allocation>`.
 
-> **What `sweep --apply` does not keep.** It deletes the folder once the tar
-> holds at least one file. The tar leaves out links to folders and empty
-> folders, and its contents are not compared with the originals. Check the
-> folder for such links first, or use `reclaim --archive-root` instead.
+`sweep --apply` reads the tar back and compares every entry with the folder
+(name, type, link target, size, mode, owner, time and SHA-256) before it deletes
+the folder. A difference, a change in the folder meanwhile, an unreadable file, a
+socket or a device keeps the folder and leaves no tar. `tar -xpf NAME.tar`
+unpacks it.
+
+> **What `sweep --apply` does not keep:** extended attributes and ACLs. Up to
+> 0.16.0 it also lost links to folders and empty folders, and compared nothing.
 
 The tar is written beside the folder, so the filesystem needs that much free
 space. `sweep` checks this and refuses otherwise.

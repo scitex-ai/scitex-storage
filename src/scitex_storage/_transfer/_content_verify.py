@@ -118,6 +118,25 @@ class DigestCancelled(RuntimeError):
 from ._verify import is_excluded
 
 
+def digest_link(target: str) -> str:
+    """sha256 of a symlink's target string (see :data:`SYMLINK_PREFIX`)."""
+    return hashlib.sha256(
+        (SYMLINK_PREFIX + target).encode("utf-8", "surrogateescape")
+    ).hexdigest()
+
+
+def digest_stream(stream, *, cancelled=None) -> str:
+    """sha256 of what is left to read in an open binary stream."""
+    h = hashlib.sha256()
+    while True:
+        if cancelled is not None and cancelled():
+            raise DigestCancelled("Content verification cancelled")
+        block = stream.read(_CHUNK)
+        if not block:
+            return h.hexdigest()
+        h.update(block)
+
+
 def digest_file(path: str, *, cancelled=None) -> str:
     """sha256 of a single entry, hex.
 
@@ -129,20 +148,9 @@ def digest_file(path: str, *, cancelled=None) -> str:
     if cancelled is not None and cancelled():
         raise DigestCancelled("Content verification cancelled")
     if os.path.islink(path):
-        return hashlib.sha256(
-            (SYMLINK_PREFIX + os.readlink(path)).encode("utf-8", "surrogateescape")
-        ).hexdigest()
-
-    h = hashlib.sha256()
+        return digest_link(os.readlink(path))
     with open(path, "rb") as fh:
-        while True:
-            if cancelled is not None and cancelled():
-                raise DigestCancelled("Content verification cancelled")
-            block = fh.read(_CHUNK)
-            if not block:
-                break
-            h.update(block)
-    return h.hexdigest()
+        return digest_stream(fh, cancelled=cancelled)
 
 
 def digest_tree(
