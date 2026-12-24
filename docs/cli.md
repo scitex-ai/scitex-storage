@@ -1,14 +1,23 @@
-# Interfaces
+# Command-line and Python reference
 
-Flags and examples for the `scitex-storage` CLI verbs, then the Python API.
-Every mutating verb is a dry-run unless `--yes` (or `--apply` where noted)
-is given.
+Flags and examples for the main `scitex-storage` commands, then the Python API.
+Commands that move or delete only print a plan unless `--yes` (or `--apply` where
+noted) is given. Exceptions: `reclaim-restore`, `relocate-restore` and
+`document-sorter run` act at once.
+`scitex-storage --help-recursive` prints the help of every command.
+
+More pages: [content versions](content-versions.md) (`versions`),
+[the browser GUI](gui-storage.md), and the
+[skill pages](../src/scitex_storage/_skills/scitex-storage/SKILL.md) for `tier`,
+`snapshot`, `worktree reclaim`, `release`, the safety contract and the
+environment variables.
 
 ## CLI
 
 ```bash
 scitex-storage scan [PATH ...] [--top N] [--sort size|files] [--max-depth D] [--json]
-scitex-storage find-duplicates PATH [PATH ...] [--max-depth D] [--json]
+scitex-storage validate-inodes [PATH ...] [--warn-at PERCENT] [--json]
+scitex-storage find-duplicates PATH [PATH ...] [--max-depth D] [--sizes-only | --group-by parent|top-level] [--json]
 ```
 
 **`scan`** (stat-only, `fd`-backed — never reads file contents):
@@ -20,6 +29,25 @@ scitex-storage find-duplicates PATH [PATH ...] [--max-depth D] [--json]
 | `--sort` | `size` | Rank children by total `size` or by inode `files` count |
 | `--max-depth D` | unlimited | Cap recursion depth per child (login-node / network-path safety) |
 | `--json` | off | Emit machine-readable JSON instead of the text table |
+
+**`validate-inodes`** (one `statvfs` per path: no walk, no system program):
+
+A filesystem can have space left and still refuse every new file, because it
+has no inodes left. On a GPFS fileset, as used for project folders on many
+clusters, the numbers are the quota of that project.
+
+| Verdict | Meaning |
+|---|---|
+| `measured` | Numbers from a real inode table |
+| `not-applicable` | btrfs and ZFS create inodes on demand; never shown as `0%` |
+| `could-not-look` | Unreadable path or hanging mount; never shown as `0%` |
+
+Exit code `0`: measured and below `--warn-at` (default 90). `1`: at or above it.
+`2`: could not look. A script must treat `2` as a problem too:
+
+```bash
+scitex-storage validate-inodes /data --json || echo "inode check failed ($?)"
+```
 
 ```bash
 scitex-storage images prune DIRECTORY [--keep N] [--pattern GLOB] [--apply] [--json]
@@ -34,14 +62,14 @@ scitex-storage images prune DIRECTORY [--keep N] [--pattern GLOB] [--apply] [--j
 | `--json` | off | Emit machine-readable JSON instead of the text report |
 
 ```bash
-$ scitex-storage images prune ~/.scitex/agent-container/containers/sac-base
-scitex-storage images prune  /home/user/.scitex/agent-container/containers/sac-base
-====================================================================================
+$ scitex-storage images prune ~/images
+scitex-storage images prune  /home/user/images
+==============================================
 1 referenced (always kept), 4 newest kept, 2 to remove
 
   WOULD REMOVE:
-        1.3 GB  sac-base-2026-0512-212752.sif
-        1.3 GB  sac-base-2026-0513-083535.sif
+        1.3 GB  tools-2026-0512.sif
+        1.3 GB  tools-2026-0513.sif
 
   2.6 GB reclaimable
   (dry-run — pass --apply to actually delete)
@@ -63,13 +91,21 @@ scitex-storage sweep DIRECTORY --threshold-files N [--min-age-hours H] [--apply 
 
 `--apply` **refuses to run outside a SLURM allocation** (`$SLURM_JOB_ID` must
 be set) — tarring reads file content and the cleanup is a heavy metadata
-op, both barred from Spartan login nodes. Submit via `sbatch` or
+op, both unwelcome on a login node. Submit via `sbatch` or
 `srun --overlap --jobid=<held-allocation>`.
 
+> **What `sweep --apply` does not keep.** It deletes the folder once the tar
+> holds at least one file. The tar leaves out links to folders and empty
+> folders, and its contents are not compared with the originals. Check the
+> folder for such links first, or use `reclaim --archive-root` instead.
+
+The tar is written beside the folder, so the filesystem needs that much free
+space. `sweep` checks this and refuses otherwise.
+
 ```bash
-$ scitex-storage sweep /data/gpfs/projects/punim0264/runs --threshold-files 5000
-scitex-storage sweep  /data/gpfs/projects/punim0264/runs
-==========================================================
+$ scitex-storage sweep /data/project/runs --threshold-files 5000
+scitex-storage sweep  /data/project/runs
+========================================
 threshold >= 5,000 files, min age 24h  (1 candidate(s), 0 skipped as too fresh)
 
   CANDIDATES (dry-run):
@@ -86,17 +122,17 @@ scitex-storage sweep-status DIRECTORY [--json]
 Read-only: lists directories already swept (a sibling `<name>.tar` exists).
 
 ```bash
-scitex-storage archive SOURCE --to nas|nas2 [--remote-path PATH] [--exclude PATTERN ...] [--checksum/--no-checksum] [--yes|-y] [--dry-run] [--json]
+scitex-storage archive SOURCE --to HOST [--remote-path PATH] [--exclude PATTERN ...] [--checksum/--no-checksum] [--yes|-y] [--dry-run] [--json]
 scitex-storage restore SOURCE [--delete-remote] [--yes|-y] [--dry-run] [--json]
 ```
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `SOURCE` | (required) | Directory to archive / the original path to restore to |
-| `--to` | (required, `archive` only) | `nas` or `nas2` — the `~/.ssh/config` alias to sync to |
+| `--to` | (required, `archive` only) | One of the host names that `archive --help` lists. The list is fixed in this release; give your server one of these names as a `Host` in `~/.ssh/config` |
 | `--remote-path` | mirrors `SOURCE` under `~/scitex-storage-archive` | Explicit remote path override |
 | `--exclude PATTERN` | — | Glob to exclude from the sync (repeatable) |
-| `--checksum` / `--no-checksum` | on | Read every byte on both sides (rsync `--checksum`) before removing the local copy |
+| `--checksum` / `--no-checksum` | on | Let rsync compare every byte during the copy. The SHA-256 check of both sides after the copy always runs for `archive` |
 | `--delete-remote` | off | `restore` only: remove the remote copy after a verified pull |
 | `--yes`, `-y` | off | Actually sync/pull + mutate. Canonical mutating-verb flag (`archive`/`restore` are in the ecosystem's hardcoded mutating-verb list, unlike `images prune`/`sweep`'s `--apply`) |
 | `--dry-run` | — | Explicit spelling of the default (no side effects either way) |
@@ -107,8 +143,11 @@ under `~/.scitex/scitex-storage/runtime/transfer-logs/`. A record identifies
 the failed stage and rsync exit code when available. Retries have separate
 records, and dry runs leave this directory untouched.
 
-`archive` is copy-verify-then-remove, never delete-then-copy: a failed sync
-leaves `SOURCE` completely untouched and no manifest is written. The
+`archive` copies, compares SHA-256 on both sides, and only then sets `SOURCE`
+aside in `.stx-restorable/` on the same disk for seven days. A failed sync
+leaves `SOURCE` completely untouched and no manifest is written. The space
+comes back only through `sweep-restorable --verify-remote --yes`, which hashes
+the remote copy again first; without `--verify-remote` it keeps the original. The
 manifest (`~/.scitex/scitex-storage/runtime/archive-manifests/`) is what
 `restore` reads back — it never needs `SOURCE` to still exist.
 
@@ -122,7 +161,7 @@ scitex-storage sweep-restorable --verify-remote [--max-seconds S] [--yes]
 | Flag | Default | Meaning |
 |---|---|---|
 | `ROOT` | (required) | Directory on the hot volume to tier from |
-| `--to` | (required) | Colder host alias (`scitex-nas-01/02/03`) |
+| `--to` | (required) | Colder host; same fixed list as `archive --to` |
 | `--remote-root` | `~/scitex-storage-archive` | Each unit mirrors its absolute path under it |
 | `--cold-after-days` | 90 | Cold when every file's atime AND mtime is older than this |
 | `--min-size` | `100M` | Smallest unit worth moving (binary units: `500M`, `1.5G`, `2TiB`) |
@@ -161,7 +200,85 @@ configured by `tier.env.example`.
 |---|---|---|
 | `PATH ...` | *(required)* | One or more roots to search for exact duplicates |
 | `--max-depth D` | unlimited | Cap recursion depth (login-node / network-path safety) |
+| `--sizes-only` | off | Compare sizes only: no contents read, no `fclones`. Equal size does not prove equal content |
+| `--group-by` | off | `parent` or `top-level`: also show in which folders the copies are |
 | `--json` | off | Emit machine-readable JSON instead of the text report |
+
+With several roots the report also shows how much of each root exists under the
+others. A report is an observation, not permission to delete: it names no copy
+as the one to keep. If any file could not be read, the command fails with exit
+code 1 instead of reporting a clean result. Details:
+[reclaim checks and duplicate reports](../src/scitex_storage/_skills/scitex-storage/14_reclaim-duplicates.md).
+
+```bash
+scitex-storage reclaim PATH [PATH ...] [--archive-root DIR] [--yes] [--json]
+scitex-storage reclaim --status
+scitex-storage reclaim-restore RUN_ID
+```
+
+**`reclaim`** moves folders or files aside; `reclaim-restore` puts them back.
+
+- Without `--archive-root` they go to `.old/<run-id>/` beside the source. This
+  is a rename: it tidies up but frees neither space nor inodes.
+- With `--archive-root` on another filesystem the data is copied, the SHA-256 of
+  every entry is compared, and only then is the source removed. A failed,
+  incomplete or different copy is discarded and the source stays.
+- What the other filesystem cannot hold (modes, owners, links, exact times on
+  exFAT) is kept in the record and put back by `reclaim-restore`.
+- A stopped copy starts again from zero. Hard links between two selected
+  folders are copied twice.
+- The whole run is refused before its first move if a source is unreadable,
+  paths overlap, a name is taken, or space is short.
+
+> **Stop programs that write to these paths first.** The checks do not protect
+> against another program changing them at the same time.
+
+> **Archives made with 0.16.0 or earlier** on another filesystem were not
+> compared by content. Update, and read the
+> [0.17.0 notes](../CHANGELOG.md).
+
+```bash
+scitex-storage relocate PLAN.yaml --root DIR [--archive-root PATH] [--verbose] [--yes] [--json]
+scitex-storage relocate-restore RUN_ID
+```
+
+**`relocate`** reorganizes a folder by a YAML plan. Later moves see earlier ones.
+
+```yaml
+moves:
+  - {from: old/setup, to: docs/setup}
+  - {from: old, to: archive/old}
+drop: [logs]
+links:
+  - {path: latest, target: docs/setup}   # links to folders only
+```
+
+An identical file at the destination counts as a duplicate, and the source copy
+is archived. Different content is a conflict: the whole plan is refused and
+nothing changes. Junk (such as `.tmp` and `.bak` files), drops and duplicates
+move to `<root>/.old/relocate/<run-id>/`; nothing is deleted.
+
+> **A run is not all-or-nothing.** If an operation fails halfway, the finished
+> ones stay in place and are written to an incomplete manifest. Read it and look
+> at the folder before `relocate-restore`, which reverses only recorded
+> operations and never overwrites. After a crash or power loss the manifest
+> itself may be missing.
+
+```bash
+scitex-storage move SOURCE DESTINATION [--timeout S] [--max-entries N] [--state-dir DIR] [--yes] [--json]
+scitex-storage sweep-restorable [--verify-remote] [--allow-manual-quarantine] [--max-seconds S] [--max-bytes SIZE] [--yes]
+```
+
+**`move`** copies to a new local path, compares source and copy by content, and
+sets the original aside in `.stx-restorable/` for seven days. Stop anything that
+writes to `SOURCE` first: a source that changes fails the check.
+
+**`sweep-restorable`** deletes originals whose seven days are over, and only if
+the copy still has the recorded content. A missing or unreachable copy keeps the
+original.
+
+> `--allow-manual-quarantine` also deletes originals that were set aside by hand
+> and have no verified copy. That may be the last copy.
 
 ```bash
 scitex-storage release swap --dataset D --to NEW [--from OLD] --link CURRENT [--root DIR ...] [--keep-previous] [--record-only] [--no-measure] --reason TEXT [--dry-run] [--yes] [--json]
@@ -194,16 +311,16 @@ Other top-level commands (ecosystem-standard, per every scitex-* CLI):
 ```python
 import scitex_storage as ss
 
-result = ss.scan("~/.scitex")           # read-only, stat-only walk
+result = ss.scan("~/data")              # read-only, stat-only walk
 result.total_size                        # bytes across all children
 result.total_files                       # inodes across all children
 result.by_size()[0]                      # biggest child (ChildUsage)
 result.by_file_count()[0]                # child with the most inodes
 
-for r in ss.scan_roots(["~/.scitex", "~/proj"]):
+for r in ss.scan_roots(["~/data", "~/proj"]):
     print(r.root, r.total_size, r.total_files)
 
-plan = ss.plan_prune("~/.scitex/agent-container/containers/sac-base", keep=5)
+plan = ss.plan_prune("~/images", keep=5)
 plan.remove                              # candidates that would be deleted
 plan.reclaimable_bytes                   # bytes those candidates hold
 
@@ -212,7 +329,7 @@ result.removed                           # candidates actually unlinked
 result.skipped_in_use                    # candidates skipped: [(candidate, pids), ...]
 result.reclaimed_bytes                   # bytes actually freed
 
-sweep_plan = ss.plan_sweep("/data/gpfs/projects/punim0264/runs", threshold_files=5000)
+sweep_plan = ss.plan_sweep("/data/project/runs", threshold_files=5000)
 sweep_plan.candidates                    # inode-hog children, old enough to be safe
 sweep_plan.skipped_fresh                 # met the threshold but too recently touched
 
@@ -220,11 +337,11 @@ sweep_result = ss.apply_sweep(sweep_plan, confirm_names=["old-run-42"])  # SLURM
 sweep_result.swept                       # [SweptCandidate(tar_path, member_count, ...), ...]
 sweep_result.reclaimed_inodes
 
-ss.sweep_status("/data/gpfs/projects/punim0264/runs")  # what's already swept
+ss.sweep_status("/data/project/runs")    # what's already swept
 
-archive_plan = ss.plan_archive("~/proj/old-experiment", "nas2")
+archive_plan = ss.plan_archive("~/proj/old-experiment", host)  # host: a name from `archive --help`
 archive_plan.remote_path                 # default: mirrors the source path
-manifest = ss.apply_archive(archive_plan)  # sync, verify, write manifest, remove source
+manifest = ss.apply_archive(archive_plan)  # acts now: sync, verify, manifest, set source aside
 
 restore_plan = ss.plan_restore("~/proj/old-experiment")  # reads the manifest back
 ss.apply_restore(restore_plan)           # pulls it back; keeps the remote copy by default
@@ -234,3 +351,9 @@ groups = ss.find_duplicates(["~/proj/old-scan"])
 for group in groups:
     print(len(group), "identical files:", group)
 ```
+
+`apply_*` functions act at once; only `plan_*` functions are dry runs.
+`find_duplicates(roots, timeout_s=60)` stops the hashing process and raises
+`TimeoutError`; a partial result is never returned. Local verified moves
+(`plan_move`, `apply_move`, `get_move_status`) are described in the
+[quickstart page](sphinx/quickstart.rst), cancelling and recovery included.

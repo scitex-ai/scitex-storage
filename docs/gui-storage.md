@@ -118,7 +118,8 @@ both endpoint containment checks, and project write authorization. Hosted moves
 refuse missing storage capabilities or incomplete project-root catalogs; a
 read-only project produces 403. Registered
 project roots cannot be relocated until a host project-location update port
-exists. User-specific manifests come from the trusted host home provider, never
+exists. User-specific manifests come from the trusted host home provider
+(Django setting `SCITEX_USER_HOME_PROVIDER`), never
 a browser absolute path or a process-global HOME substitution. The provider home
 must be canonical and the resolved receipt path must stay inside it, including
 when child directories are symbolic links.
