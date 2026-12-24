@@ -101,8 +101,9 @@ jobs:
   test:
     needs: [runner-admission, require-release-admission]
     if: ${{ needs.runner-admission.outputs.native_authorized == 'true' }}
-    uses: scitex-ai/.github/.github/workflows/pytest-matrix.yml@main
-    secrets: inherit
+    uses: scitex-ai/.github/.github/workflows/pytest-matrix.yml@189c5334e052ca2b117dd13932f4a989ecc0e1fb
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   integration:
     needs: [runner-admission, require-release-admission]
