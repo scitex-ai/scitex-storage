@@ -7,6 +7,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The alarm for a failed `maintenance run` names the rule and its reason instead of
+  "exit 23". When a worktree clean-up is refused for every repository, it also says how
+  many worktrees were not checked and how much space they take.
+
 ## [0.14.0] - 2026-12-24
 
 ### Added

@@ -85,7 +85,8 @@ def _invoke(group, argv: list[str]) -> tuple[int, str]:
         return 1, "aborted"
     except SystemExit as exc:
         code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
-        return code, f"exit {code}"
+        reason = getattr(exc, "reason", None)
+        return code, f"exit {code}: {reason}" if reason else f"exit {code}"
     except Exception as exc:  # noqa: BLE001 -- recorded, then reported as a failure
         traceback.print_exc()
         return 1, f"{type(exc).__name__}: {exc}"
