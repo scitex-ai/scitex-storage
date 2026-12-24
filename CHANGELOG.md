@@ -7,6 +7,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The fd/fclones test suite can no longer be skipped silently, in CI or before a
+  release: the pinned shared workflow now always runs it.
+
 ## [0.13.3] - 2026-12-23
 
 ### Fixed

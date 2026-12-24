@@ -107,7 +107,7 @@ jobs:
   integration:
     needs: [runner-admission, require-release-admission]
     if: ${{ needs.runner-admission.outputs.native_authorized == 'true' }}
-    uses: scitex-ai/.github/.github/workflows/fd-fclones-integration.yml@8e57b1ddc49e22d5f8ad2344aba7764fff70b9fd
+    uses: scitex-ai/.github/.github/workflows/fd-fclones-integration.yml@68e52b9831957de7043e0355f795e20b7f14af6a
 
   build:
     needs: [runner-admission, require-release-admission, test, integration]
