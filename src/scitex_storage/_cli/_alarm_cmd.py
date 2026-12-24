@@ -268,6 +268,14 @@ def check_rails(names: list[str], email_profile: str | None = None) -> dict:
     "many hours (escalation and recovery are not held back by another level).",
 )
 @click.option(
+    "--mail-from",
+    type=click.Choice(["warn", "critical"]),
+    default="warn",
+    show_default=True,
+    help="Lowest level that is pushed. With critical, a warning stays in the "
+    "output and is not sent; a sent critical still gets its recovery.",
+)
+@click.option(
     "--snapshot-status",
     "snapshot_statuses",
     multiple=True,
@@ -296,7 +304,8 @@ def check_rails(names: list[str], email_profile: str | None = None) -> dict:
     multiple=True,
     type=click.Path(dir_okay=False),
     help="A job status file written by `job run` (repeatable). A failed step "
-    "is CRITICAL; no run within --job-max-age-hours is WARN, twice that "
+    "is WARN, and CRITICAL once it has failed for twice --job-max-age-hours; no "
+    "run within --job-max-age-hours is WARN, twice that "
     "CRITICAL; a missing file is WARN.",
 )
 @click.option(
@@ -334,6 +343,7 @@ def alarm_cmd(
     notify_spec: str,
     email_profile: str | None,
     repeat_hours: float,
+    mail_from: str,
     snapshot_statuses: tuple[str, ...],
     snapshot_max_age_hours: float,
     restore_test_max_age_days: float,
@@ -383,7 +393,9 @@ def alarm_cmd(
     previous = read_previous_level(state_path)
     streak = next_unknown_streak(read_unknown_streak(state_path), alarm.level)
     memory = read_memory(state_path)
-    decision = decide_filesystems(alarm, memory, time.time(), repeat_hours * 3600)
+    decision = decide_filesystems(
+        alarm, memory, time.time(), repeat_hours * 3600, mail_from
+    )
     readings = _readings(alarm)
 
     if dry_run:
@@ -403,6 +415,7 @@ def alarm_cmd(
             "unknown_streak": streak,
             "changes": decision.changes,
             "suppressed": decision.suppressed,
+            "quiet": decision.quiet,
             "rails": rail_names,
             "state_path": str(state_path),
             **asdict(result),
@@ -435,6 +448,7 @@ def alarm_cmd(
         "unknown_streak": streak,
         "changes": decision.changes,
         "suppressed": decision.suppressed,
+        "quiet": decision.quiet,
         "rails": rail_names,
         "state_path": str(state_path),
         **asdict(result),

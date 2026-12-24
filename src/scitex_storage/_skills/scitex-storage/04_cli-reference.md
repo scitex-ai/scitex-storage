@@ -17,7 +17,7 @@ tags: [scitex-storage-cli-reference]
 | `sweep-restorable [--verify-remote] [--max-bytes 4TiB] [--yes]` | delete expired restorable-staged trees (dry-run lists); `--verify-remote` re-hashes remote archive copies so their originals can go (exit 22 = a deletion errored) |
 | `maintenance run [--policy F] [--level ok\|warn\|critical] [--kinds K,...] [--yes]` | run the per-host policy (`~/.scitex/scitex-storage/policy.<host>.yaml`): expire idle cache/TMPDIR/scratchpad units, worktree reclaim, docker reclaim, images prune, runners prune, stepped by free-space level; every deletion via the owning audited verb; `--print-default-policy` to start one (exit 23 = a rule failed) |
 | `placement validate [--scratch /scratch]` | read-only: caches, TMPDIR, scratchpads, venvs, docker/containerd roots, runner work on `/` while scratch exists; home leftovers (`*.pre-*`, `*.bak`) listed for review (exit 24 = misplaced) |
-| `job run --job NAME --step STEP -- VERB ARGS...` | run a scheduled step and record ok/failed (usage errors included) in `runtime/jobs/NAME.json`; exit code passed through; `alarm --job-status FILE` pages CRITICAL on a failed step |
+| `job run --job NAME --step STEP -- VERB ARGS...` | run a scheduled step and record ok/failed (usage errors included) in `runtime/jobs/NAME.json`; exit code passed through; `alarm --job-status FILE` warns on a failed step, CRITICAL if it keeps failing |
 | `backup --to DST [--yes]` | copy-verified second copy, source retained |
 | `retire MANIFEST [--also DIR] [--yes]` | delete a backed-up source (and hard-linked siblings) after a fresh remote scrub + local re-hash; no staging |
 | `purge PATH --confirm PATH --reason TEXT [--with-sidecars] [--yes]` | audited deletion of a disposable tree or regular file (SQLite `-wal`/`-shm` only with `--with-sidecars`) with no copy (migration leftover); refuses mounts, holders, protected paths; audit in `runtime/purge-logs/` |
@@ -40,7 +40,7 @@ Conventions: dry-run by default, `--yes/-y` mutates; `--json` for machine
 output; domain verdict exit codes start at 10 (1/2 stay generic). Verbs
 load lazily — help never fails because an unrelated verb's dep is skewed.
 
-Alarm (`alarm`): pushes only on a level TRANSITION; exit 0 = the check ran
+Alarm (`alarm`): pushes only on a level TRANSITION (`--mail-from critical`: never a warning); exit 0 = the check ran
 (even if storage is unhealthy), 30 = a push was needed and every rail
 refused it (or `--check-notify` found a broken rail).
 
