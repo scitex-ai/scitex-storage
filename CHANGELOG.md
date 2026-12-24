@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-24
+
 ### Fixed
 
 - The alarm for a failed `maintenance run` names the rule and its reason instead of
