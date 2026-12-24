@@ -10,7 +10,8 @@ gets lost, so a worktree is removed only when EVERY gate holds:
    so its commits stay reachable);
 3. no process has its cwd, root, executable, an open file or a mapping inside
    it (the holder scan ``purge`` uses);
-4. the branch has no OPEN PR. When PR state cannot be read, the repository is
+4. the branch has no OPEN PR. When GitHub cannot be asked, an answer stored by an
+   earlier run is used up to ``pr_state_max_age``; without one the repository is
    refused unless the caller disables the PR check;
 5. it has been idle for ``min_idle`` seconds: max(last commit, last entry of
    its reflog, mtime of its gitdir ``HEAD``) -- never the index, which ``git
@@ -53,7 +54,6 @@ from ._worktree_git import (
     PrState,
     WorktreeInfo,
     du_kb,
-    gh_pr_state,
     git,
     ignored_entries,
     last_activity,
@@ -61,6 +61,7 @@ from ._worktree_git import (
     status_lines,
     unpushed_count,
 )
+from ._worktree_pr_states import DEFAULT_MAX_AGE, pr_state
 from ._worktree_rescue import DEFAULT_RESCUE, inventory, rescue
 
 SCHEMA = "scitex-storage.worktree-reclaim-log/v1"
@@ -90,6 +91,7 @@ class WorktreeReclaimOptions:
     rescue: tuple[str, ...] = DEFAULT_RESCUE
     remote: str = "origin"
     pr_check: bool = True
+    pr_state_max_age: float = DEFAULT_MAX_AGE  # of a stored answer; 0: never use one
     strict_holders: bool = False
     allow_lost: bool = False  # remove even when ignored files that are no cache go
     size_timeout: float = 60.0
@@ -144,7 +146,9 @@ class _Context:
     def __init__(self, opts, pr_lookup, proc, now, cwd):
         self.opts, self.proc, self.cwd = opts, proc, cwd
         self.now = now
-        self.pr_lookup = pr_lookup or gh_pr_state
+        self.pr_lookup = pr_lookup or (
+            lambda main: pr_state(main, opts.pr_state_max_age)
+        )
         self._prs: dict[str, tuple[float, PrState]] = {}
 
     def prs(self, main: str) -> PrState:
@@ -203,6 +207,8 @@ def _evaluate(main, info, all_paths, protected, ctx, removed_first=frozenset()):
         v.reasons.append(
             f"PR state unknown ({prs.error}); repo refused (--no-pr-check overrides)"
         )
+    if prs.stored_age is not None and opts.pr_check:
+        v.notes.append(f"open PRs as of {prs.stored_age / 3600:.1f} h ago (stored answer)")
     nested = [
         p
         for p in all_paths

@@ -168,4 +168,26 @@ def test_parse_duration_converts_units_to_seconds(text, seconds):
     assert value == seconds
 
 
+def test_a_stored_answer_lets_a_run_without_github_go_on(world):
+    # Arrange: the real gh cannot answer for a local origin
+    from scitex_storage._transfer._worktree_git import PrState
+    from scitex_storage._transfer._worktree_pr_states import store_pr_state
+
+    repo = world[0] if isinstance(world, tuple) else world
+    store_pr_state(repo, PrState(open=frozenset()))
+    # Act
+    result = CliRunner().invoke(main, ["worktree", "reclaim", str(repo), "--min-idle", "0", "--json"])
+    # Assert
+    assert (result.exit_code, json.loads(result.output)["refusals"]) == (0, {})
+
+
+def test_store_pr_states_reports_a_repository_it_could_not_ask_about(world):
+    # Arrange
+    repo = world[0] if isinstance(world, tuple) else world
+    # Act
+    result = CliRunner().invoke(main, ["worktree", "store-pr-states", str(repo)])
+    # Assert
+    assert (result.exit_code, "stored: 0 of 1" in result.output) == (18, True)
+
+
 # EOF

@@ -197,6 +197,8 @@ class PrState:
     open: frozenset[str] | None = field(default_factory=frozenset)
     merged: frozenset[str] = field(default_factory=frozenset)
     error: str | None = None
+    #: Seconds since GitHub gave this answer, when it is a stored one.
+    stored_age: float | None = None
 
 
 #: Variables that make ``gh`` answer for another repository than its cwd.

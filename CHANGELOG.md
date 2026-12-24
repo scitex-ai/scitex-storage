@@ -7,6 +7,16 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-24
+
+### Added
+
+- **A clean-up timer without a GitHub sign-in no longer refuses every repository.**
+  `worktree reclaim` stores which branches have an open PR whenever it can ask GitHub;
+  a run that cannot ask uses that answer up to `--pr-state-max-age` (default 1 day,
+  policy key `pr_state_max_age`, 0: never). `worktree store-pr-states REPO...` only
+  stores the answers. Merged PRs are never taken from a stored answer.
+
 ## [0.14.1] - 2026-12-24
 
 ### Fixed

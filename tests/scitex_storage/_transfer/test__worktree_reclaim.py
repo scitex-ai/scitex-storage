@@ -219,6 +219,16 @@ def test_unknown_pr_state_refuses_the_repo(repo, proc, tmp_path):
     assert plan.eligible == []
 
 
+def test_a_stored_answer_is_named_in_the_plan(repo, proc, tmp_path):
+    # Arrange
+    wt = _add(repo, "agent-a")
+    prs = PrState(open=frozenset(), stored_age=7_200)
+    # Act
+    plan = _plan(repo, proc, tmp_path, prs=prs)
+    # Assert
+    assert "open PRs as of 2.0 h ago (stored answer)" in _verdict(plan, wt).notes
+
+
 def test_no_pr_check_admits_unknown_pr_state(repo, proc, tmp_path):
     # Arrange
     wt = _add(repo, "agent-a")
