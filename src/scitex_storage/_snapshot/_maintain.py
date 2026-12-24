@@ -12,8 +12,10 @@ only be mistakes -- removing the newest snapshot, or leaving fewer than
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from ._restic import (
@@ -119,9 +121,17 @@ class RetentionPolicy:
     keep_daily: int = 14
     keep_weekly: int = 8
     keep_monthly: int = 12
+    #: Nothing older than this stays, whatever the counts above keep. The counts
+    #: go by the snapshots that exist, so they alone promise no age.
+    max_age_days: int | None = None
+    #: What restic counts together ("host"). Its own default also separates by
+    #: the list of folders: add one folder, and the newest snapshots of the old
+    #: list are kept for ever.
+    group_by: str | None = None
 
     def args(self) -> list[str]:
         return [
+            *(["--group-by", self.group_by] if self.group_by else []),
             "--keep-last",
             str(self.keep_last),
             "--keep-daily",
@@ -139,10 +149,19 @@ class PrunePlan:
     keep: list[str]
     remove: list[str]
     refusals: list[str] = field(default_factory=list)
+    #: Those of ``remove`` that only ``max_age_days`` removes (full ids).
+    aged: list[str] = field(default_factory=list)
 
     @property
     def may_apply(self) -> bool:
         return not self.refusals
+
+
+def _taken_at(snapshot: dict) -> datetime:
+    """restic's time has nine decimals; Python reads six."""
+    return datetime.fromisoformat(
+        re.sub(r"(\.\d{6})\d+", r"\1", snapshot["time"]).replace("Z", "+00:00")
+    )
 
 
 def plan_prune(
@@ -150,6 +169,7 @@ def plan_prune(
     policy: RetentionPolicy,
     *,
     min_keep: int = 3,
+    now: datetime | None = None,
     runner: Runner = subprocess.run,
 ) -> PrunePlan:
     """``forget --dry-run`` under the policy; refuse outcomes that are mistakes."""
@@ -175,7 +195,15 @@ def plan_prune(
     keep = [s for g in groups for s in (g.get("keep") or [])]
     remove = [s for g in groups for s in (g.get("remove") or [])]
     refusals = []
+    aged: list[dict] = []
     every = keep + remove
+    if every and policy.max_age_days is not None:
+        limit = (now or datetime.now(timezone.utc)) - timedelta(
+            days=policy.max_age_days
+        )
+        aged = [s for s in keep if _taken_at(s) < limit]
+        keep = [s for s in keep if s not in aged]
+        remove = remove + aged
     if every:
         newest = max(every, key=lambda s: s.get("time", ""))
         if any(s.get("id") == newest.get("id") for s in remove):
@@ -187,6 +215,7 @@ def plan_prune(
         keep=[s.get("short_id", "") for s in keep],
         remove=[s.get("short_id", "") for s in remove],
         refusals=refusals,
+        aged=[s.get("id", "") for s in aged],
     )
 
 
@@ -216,6 +245,16 @@ def apply_prune(
             ),
             "forget --prune",
         )
+        if plan.aged:
+            checked(
+                run_restic(
+                    repo,
+                    ["forget", "--prune", "--retry-lock", LOCK_WAIT, *plan.aged],
+                    timeout=timeout,
+                    runner=runner,
+                ),
+                "forget --prune (older than max_age_days)",
+            )
     except SnapshotError as exc:
         record_stage(status_path, "prune", False, str(exc), repo=repo.location)
         raise

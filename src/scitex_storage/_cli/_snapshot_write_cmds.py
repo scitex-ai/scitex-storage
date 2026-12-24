@@ -259,6 +259,11 @@ def copy_cmd(c: SnapshotContext, to_repo, to_password_file, to_options, yes, dry
                 "{prog} snapshot --repo R --password-file PW prune --yes",
                 "keep 3 last, 14 daily, 8 weekly, 12 monthly",
             ),
+            (
+                "{prog} snapshot --repo R --password-file PW prune --keep-weekly 11 "
+                "--keep-monthly 0 --max-age-days 75 --group-by host --yes",
+                "nothing older than 75 days stays",
+            ),
         ),
     ),
 )
@@ -267,6 +272,19 @@ def copy_cmd(c: SnapshotContext, to_repo, to_password_file, to_options, yes, dry
 @click.option("--keep-weekly", type=click.IntRange(min=0), default=8, show_default=True)
 @click.option(
     "--keep-monthly", type=click.IntRange(min=0), default=12, show_default=True
+)
+@click.option(
+    "--max-age-days",
+    type=click.IntRange(min=1),
+    default=None,
+    help="Remove what is older, whatever the counts keep. Refused when the newest is.",
+)
+@click.option(
+    "--group-by",
+    type=click.Choice(["host", "host,paths"]),
+    default=None,
+    help="What the counts go by (restic's own default: host,paths). With "
+    "'host' a changed list of folders does not keep the old snapshots for ever.",
 )
 @click.option("--min-keep", type=click.IntRange(min=1), default=3, show_default=True)
 @yes_option
@@ -278,11 +296,15 @@ def prune_cmd(
     keep_daily,
     keep_weekly,
     keep_monthly,
+    max_age_days,
+    group_by,
     min_keep,
     yes,
     dry_run,
 ):
-    policy = RetentionPolicy(keep_last, keep_daily, keep_weekly, keep_monthly)
+    policy = RetentionPolicy(
+        keep_last, keep_daily, keep_weekly, keep_monthly, max_age_days, group_by
+    )
     try:
         plan = plan_prune(c.repo, policy, min_keep=min_keep)
         if not applies(yes, dry_run):
