@@ -104,3 +104,5 @@ default; `--human` selects readable metadata (manifest verified, contents not
 verified). `versions --store ROOT create-pointer VERSION_ID NEW_PATH --yes`
 creates a new pointer without overwrite. Legacy `pointer` forwards the same
 arguments, with a shared deprecation warning when Dev is available.
+
+Reclaim checks and duplicate reports: [14_reclaim-duplicates.md](14_reclaim-duplicates.md).

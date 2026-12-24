@@ -15,6 +15,55 @@ versions follow [Semantic Versioning](https://semver.org/).
   from `alarm --maintain`. It is off: the built-in policy holds it only as a commented
   example, for the owner of the machine to enable (#193).
 
+- Add read-only parent/top-level folder grouping for duplicate reports in Python,
+  CLI and the scoped GUI, with cooperative metadata deadlines and logical paths.
+
+### Fixed
+
+- `reclaim` to another filesystem removes the source only after the content of every
+  entry matches by SHA-256 on both sides. It compared the number of entries and bytes,
+  so a copy of the right size with wrong bytes was enough to delete the original. The
+  copy is flushed first, appears under its final name only when it is complete, and
+  the source must not have changed meanwhile. `reclaim-restore` does the same (#180).
+
+- `reclaim` to a filesystem without modes, links or exact times (exFAT) moves the data
+  and records in the manifest what the filesystem does not hold; `reclaim-restore`
+  puts it back and reports what it was not allowed to set (#180).
+
+- `reclaim` refuses, before it moves anything: two sources with one destination, an
+  occupied destination, nested sources, a source holding another mounted filesystem
+  or its own run records, and a reused run ID.
+
+- Reject duplicate-engine inspection warnings even with a zero exit code; retain
+  explicit errors rather than presenting unreadable trees as clean reports.
+
+- Strengthen native iframe touch, unavailable-engine and project-refusal tests
+  while preserving geometry, authorization, test limits and all existing cases.
+
+- Refuse incomplete or malformed duplicate-engine report structures instead
+  of reporting a clean scan when the required groups/files arrays are absent.
+
+- Report duplicate-engine, malformed JSON and disappearing-file inspection
+  failures as readable CLI stderr errors, preserving nonzero exit and empty
+  stdout rather than presenting partial results as a successful scan.
+
+- Preflight all reclaim-restore entries before moving any, including missing
+  archives and colliding/occupied destinations; publish same-filesystem
+  restores with an atomic no-overwrite rename.
+
+- Refuse reclaim run IDs that escape archive/manifest roots, including legacy
+  caller-created plans; refuse restore when a manifest records another run ID.
+
+- Refuse ambiguous relative remote archive/backup paths before transport or
+  verification; require an explicit absolute path or `~/path`.
+
+- Render the Usage parent without duplicating the folder scan performed by
+  its separately loaded sunburst; show deferred details instead of a premature
+  zero-byte total. Preserve chart scope checks and existing scan deadlines.
+
+- Preserve files and symlinks named by a directory-only backup exclude;
+  count and content baselines now distinguish real directories as rsync does.
+
 ## [0.16.0] - 2026-12-24
 
 ### Added
@@ -615,7 +664,6 @@ versions follow [Semantic Versioning](https://semver.org/).
   an argument-preserving compatibility alias with unchanged confirmation gates.
 - Declare actual storage actions alarm/backup/scrub through the existing leaf
   vocabulary SPI, without adding output flags or changing their behavior.
-
 
 - Regress Usage scope boundaries with registered SDK providers: reject encoded/foreign selectors, ignore free-form root overrides, preserve project narrowing, and avoid descent through escaping directory symlinks. No backend authorization policy changes.
 
