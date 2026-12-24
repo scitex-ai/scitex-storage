@@ -101,13 +101,26 @@ def test_an_unknown_manager_in_a_policy_is_an_error():
         call()
 
 
-def test_the_default_policy_prunes_uv_only_at_warn():
+def test_the_built_in_policy_has_no_active_cache_rule():
     # Arrange
     policy = parse_policy(DEFAULT_POLICY, "default")
     # Act
-    rules = [r for r in policy.rules if r.kind == "cache-prune"]
+    kinds = [rule.kind for rule in policy.rules]
     # Assert
-    assert [(r.when, r.options["managers"]) for r in rules] == [("warn", ["uv"])]
+    assert "cache-prune" not in kinds
+
+
+def test_the_commented_example_works_when_enabled():
+    # Arrange
+    start = DEFAULT_POLICY.index("  # - name: package-caches")
+    example = DEFAULT_POLICY[start:].split("  # Versioned image")[0]
+    text = "rules:\n" + example.replace("  # ", "  ")
+    # Act
+    rules = parse_policy(text, "p").rules
+    # Assert
+    assert [(r.kind, r.when, r.options) for r in rules] == [
+        ("cache-prune", "warn", {"managers": ["uv"]})
+    ]
 
 
 # EOF

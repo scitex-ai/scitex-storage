@@ -96,12 +96,13 @@ rules:
     when: warn
     older_than_hours: 24
     kinds: [images, volumes]
-  # Package-manager caches, by the manager's own command. Any of
-  # uv, npm, apptainer; pip empties its whole cache. Not installed: skipped.
-  - name: package-caches
-    kind: cache-prune
-    when: warn
-    managers: [uv]
+  # Package-manager caches, by the manager's own command: off unless the owner
+  # of the machine enables it here. Any of uv, npm, apptainer; pip empties its
+  # whole cache. A manager that is not installed is skipped.
+  # - name: package-caches
+  #   kind: cache-prune
+  #   when: warn
+  #   managers: [uv]
   # Versioned image directories: newest 3 per directory plus any in use.
   - name: images
     kind: images-prune

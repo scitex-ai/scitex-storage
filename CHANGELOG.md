@@ -11,9 +11,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - `cache prune uv|pip|npm|apptainer --reason TEXT [--yes]`: runs the package manager's own
   cache pruning, which knows what is in use, and records the size and the free space
-  before and after. A maintenance rule `cache-prune` does the same; the built-in policy
-  prunes the uv cache when a disk reaches the warning level, so `alarm --maintain` does
-  so too (#193).
+  before and after. A maintenance rule `cache-prune` does the same on a schedule or
+  from `alarm --maintain`. It is off: the built-in policy holds it only as a commented
+  example, for the owner of the machine to enable (#193).
 
 ## [0.16.0] - 2026-12-24
 
