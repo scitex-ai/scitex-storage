@@ -14,6 +14,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   of the same path replaced the first one before. The default place now has the machine name and
   the UTC time in it (`~/scitex-storage-archive/<machine>/<time>/<path>`); `restore` still finds
   archives at the old place.
+- *`archive`, `backup` and `retire`* refuse when the remote place is the source itself (the command
+  runs on the storage host, or the host mounts the folder). The copy was compared with itself and
+  called verified, and `retire` then deleted the only data.
 
 ### Changed
 

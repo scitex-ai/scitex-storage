@@ -110,6 +110,7 @@ from ._remote_digest import REMOTE_DIGEST_CMD, parse_remote_manifest
 from ._restore import RestorePlan as RestorePlan
 from ._restore import apply_restore as apply_restore
 from ._restore import plan_restore as plan_restore
+from ._same_place import refuse_same_place
 from ._sweep import InsufficientSpaceError, check_space
 from ._verify import (
     REMOTE_TALLY_CMD,
@@ -350,6 +351,23 @@ def apply_archive(
     # otherwise healthy destination should not block a migration that
     # will still be verified before anything is deleted. It is recorded
     # in the manifest so the gap is visible rather than silent.
+
+    made = exec_remote(
+        plan.destination,
+        f"mkdir -p -- {_quote_remote_path(plan.remote_path)}",
+        runner=runner,
+    )
+    if not made.success:
+        raise RuntimeError(
+            f"failed to create {plan.destination}:{plan.remote_path} "
+            f"(exit {made.returncode}) -- source left untouched. {made.stderr}"
+        )
+    refuse_same_place(
+        plan.destination,
+        plan.remote_path,
+        plan.source.parent if is_file else plan.source,
+        runner=runner,
+    )
 
     transfer_stage("rsync")
     extra_opts: tuple[str, ...] = ("--checksum",) if checksum else ()

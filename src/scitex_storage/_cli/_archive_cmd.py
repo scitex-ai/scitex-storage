@@ -32,6 +32,7 @@ from .._transfer._archive_transport import (
 )
 from .._transfer._audit import refused_transfer
 from .._transfer._restore import RestoreNotVerifiedError
+from .._transfer._same_place import SamePlaceError
 from .._transfer._tier import pointer_path_for, read_pointer, restore_tiered
 from ._compat import spec_command_kwargs
 
@@ -232,7 +233,7 @@ def archive_cmd(
                 verify_content_too=verify_content_too,
                 retire_source=retire_source,
             )
-        except ArchivePlaceTakenError as exc:
+        except (ArchivePlaceTakenError, SamePlaceError) as exc:
             raise click.ClickException(str(exc)) from exc
     if as_json:
         payload = archive_plan_to_json_dict(plan, applied=do_apply, manifest=manifest)

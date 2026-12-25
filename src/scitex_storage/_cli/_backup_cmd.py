@@ -31,6 +31,7 @@ from .._transfer._archive_transport import (
     probe_transport,
     resolve_destination,
 )
+from .._transfer._same_place import SamePlaceError
 from ._archive_cmd import _remote_path_option, _require_rsync
 from .._report import archive_plan_to_json_dict, format_archive_report
 from ._compat import spec_command_kwargs
@@ -152,7 +153,7 @@ def backup_cmd(
                 verify_content_too=verify_content_too,
                 remove_source=False,
             )
-        except ArchivePlaceTakenError as exc:
+        except (ArchivePlaceTakenError, SamePlaceError) as exc:
             raise click.ClickException(str(exc)) from exc
     if as_json:
         payload = archive_plan_to_json_dict(plan, applied=do_apply, manifest=manifest)

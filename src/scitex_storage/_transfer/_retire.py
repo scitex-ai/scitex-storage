@@ -11,7 +11,9 @@ yet another place. ``retire`` is the missing last step: delete the retained
 source, and only the source, once the archive is shown to be intact NOW.
 
 Every gate must pass before anything is deleted, and "could not look"
-refuses as firmly as "mismatch":
+refuses as firmly as "mismatch". First the remote copy must be another place
+than the source (:mod:`._same_place`): data compared with itself always
+agrees. Then:
 
 1. A fresh content scrub of the remote copy reproduces the manifest's
    ``content_digest`` (:func:`._scrub.scrub_manifest`, tally AND content).
@@ -43,6 +45,7 @@ from ._archive import ArchiveManifest
 from ._audit import _entry, _now, _record_path, _write
 from ._content_verify import digest_tree, tree_digest
 from ._durable import atomic_json
+from ._same_place import SamePlaceError, refuse_same_place
 from ._scrub import scrub_manifest
 from ._verify import COULD_NOT_LOOK, MISMATCH, VERIFIED
 
@@ -240,6 +243,17 @@ def apply_retire(plan: RetirePlan, *, runner=None, cancelled=None) -> dict:
     _write(log_path, log)
     if not plan.ready:
         refuse("preflight", "; ".join(plan.refusals))
+
+    log["stage"] = "same_place"
+    try:
+        refuse_same_place(
+            plan.manifest.destination,
+            plan.manifest.remote_path,
+            plan.source,
+            runner=runner,
+        )
+    except SamePlaceError as exc:
+        refuse("same_place", str(exc))
 
     log["stage"] = "scrub"
     scrub = scrub_manifest(plan.manifest, content=True, runner=runner)
