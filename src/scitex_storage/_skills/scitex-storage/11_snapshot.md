@@ -68,7 +68,15 @@ drops EVERY file and restic still exits 0 (prod, 2026-12-05: 31,266 dirs, 0 of
   walk (same mount and user excludes) taken before and after the run. Short
   by more than `max(tolerance x live, 10 files / 64 MiB)` of the smaller live
   count -> exit 44, failed `create` stage. The per-source numbers are in
-  `stages.create.coverage`, so `status` and the alarm show them.
+  `stages.create.coverage`, so `status` and the alarm show them;
+- requires, without tolerance, every source and every direct child folder of a
+  source that is there both before and after the run, and at least one file in
+  each that holds files live. Excluded folders, mount points and folders
+  created or removed during the run are not required. A missing folder fails the
+  same way. The text gives its position, never its name: `1 folder(s) not in
+  snapshot (no. 2 by name)` is line 2 of `find SRC -mindepth 1 -maxdepth 1
+  -type d | LC_ALL=C sort`. `count --compare-live` applies the same rule to the
+  tree as it is now, so a folder made after the snapshot counts as missing.
 
 ## Before deleting originals
 

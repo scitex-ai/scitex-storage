@@ -13,7 +13,8 @@ The quietest failure is a snapshot that silently lacks files. restic's
 2026-12-05 and exited 0 (see ``_scope``). So scoping comes from mountinfo,
 the flag is dropped for stacked sources, and :func:`apply_create` reads the
 written snapshot back and fails unless each source's regular-file count and
-bytes match a live count (see ``_coverage``).
+bytes match a live count, and every direct child folder is there (see
+``_coverage``).
 """
 
 from __future__ import annotations

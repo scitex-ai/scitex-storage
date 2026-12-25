@@ -9,6 +9,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `snapshot create` and `snapshot count --compare-live`: a missing source or a missing direct
+  child folder of a source fails the check (exit 44) however small it is. Before, a folder
+  of up to 10 files (or 0.5 % of a large source) fitted into the tolerance and the run succeeded.
+  Folders that were excluded, mounted, created or removed meanwhile do not count. The text gives
+  a count and a position, not the name of the folder.
+- `snapshot count`: a path given together with a path inside it counts all its files.
 - `snapshot restore-test`: removing its scratch folder leaves the mode of folders alone that a
   restored link leads to.
 

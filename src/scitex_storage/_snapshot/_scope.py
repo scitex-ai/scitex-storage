@@ -163,6 +163,17 @@ class SourceCount:
     mount_excludes: list[str] = field(default_factory=list)
     stacked: bool = False
     stacked_examples: list[str] = field(default_factory=list)
+    #: Files under each direct child folder, by name. None: the folder is
+    #: out of scope (a mount point, or excluded by the user).
+    folders: dict[str, int | None] = field(default_factory=dict)
+
+
+def _is_folder(entry: os.DirEntry) -> bool:
+    """A directory, not a link; False when a dead mount does not even answer."""
+    try:
+        return entry.is_dir(follow_symlinks=False)
+    except OSError:
+        return False
 
 
 def walk_source(
@@ -175,16 +186,17 @@ def walk_source(
 
     Mount points below ``source`` (from mountinfo) and paths matching the user
     ``excludes`` are not entered. Symlinks are never followed. Records whether
-    the source is stacked (see the module docstring).
+    the source is stacked (see the module docstring), and the files under each
+    direct child folder.
     """
     source = source.rstrip("/") or "/"
     below = mounts_below(source, mountpoints() if points is None else points)
     skip = set(below)
     out = SourceCount(source=source, mount_excludes=below)
     root_dev = os.lstat(source).st_dev
-    stack = [source]
+    stack: list[tuple[str, str | None]] = [(source, None)]
     while stack:
-        current = stack.pop()
+        current, folder = stack.pop()
         try:
             entries = list(os.scandir(current))
         except OSError:
@@ -193,6 +205,8 @@ def walk_source(
         for entry in entries:
             path = entry.path
             if path in skip or any(restic_excludes(p, path) for p in excludes):
+                if folder is None and _is_folder(entry):
+                    out.folders[entry.name] = None
                 continue
             try:
                 st = entry.stat(follow_symlinks=False)
@@ -206,10 +220,14 @@ def walk_source(
                         f"{path} (st_dev {st.st_dev} != {root_dev})"
                     )
             if stat.S_ISDIR(st.st_mode):
-                stack.append(path)
+                if folder is None:
+                    out.folders[entry.name] = 0
+                stack.append((path, folder or entry.name))
             elif stat.S_ISREG(st.st_mode):
                 out.files += 1
                 out.bytes += st.st_size
+                if folder is not None:
+                    out.folders[folder] += 1
     return out
 
 

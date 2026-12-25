@@ -10,13 +10,20 @@ read. This module reads the written snapshot back, as a listing only
 ``ls`` with a path filter lists directories only in restic 0.19), and
 aggregates regular files and bytes per path prefix. :func:`judge` compares
 those counts with a live count and decides.
+
+The totals allow a small shortfall, and a whole small folder fits into it. So
+every source, and every direct child folder of a source that is there before
+and after the run, must also be in the snapshot, without tolerance, and must
+hold a file there if it holds one live. The verdict goes into a file and a mail
+that others read, so such a folder is given by its position, not by its name.
 """
 
 from __future__ import annotations
 
 import math
 import os
-from dataclasses import asdict, dataclass, replace
+import re
+from dataclasses import asdict, dataclass, field, replace
 from typing import Sequence
 
 from ._restic import Repo, SnapshotError
@@ -30,6 +37,9 @@ DEFAULT_COVERAGE_TOLERANCE = 0.005
 MIN_FILE_SLACK = 10
 MIN_BYTE_SLACK = 64 << 20
 
+#: Most positions of missing folders that a verdict spells out.
+MAX_POSITIONS = 5
+
 
 class CoverageError(SnapshotError):
     """The snapshot was written but does not contain what the sources hold."""
@@ -42,16 +52,30 @@ class PathCount:
     bytes: int = 0
     dirs: int = 0
     present: bool = False
+    #: Regular files under each direct child folder, by its listed name.
+    folders: dict[str, int] = field(default_factory=dict)
 
 
-def _owner(path: str, prefixes: list[str]) -> str | None:
-    """The longest prefix that ``path`` equals or lies under."""
-    best = None
-    for prefix in prefixes:
-        if path == prefix or path.startswith(prefix.rstrip("/") + "/"):
-            if best is None or len(prefix) > len(best):
-                best = prefix
-    return best
+def _add(count: PathCount, node: dict) -> None:
+    """Count one listed node if it is ``count.path`` or lies under it."""
+    path = node.get("path", "")
+    if path == count.path:
+        count.present = True
+        return
+    prefix = count.path.rstrip("/") + "/"
+    if not path.startswith(prefix):
+        return
+    count.present = True
+    folder, slash, _ = path[len(prefix) :].partition("/")
+    if node.get("type") == "file":
+        count.files += 1
+        count.bytes += int(node.get("size") or 0)
+        if slash:
+            count.folders[folder] = count.folders.get(folder, 0) + 1
+    elif node.get("type") == "dir":
+        count.dirs += 1
+        if not slash:
+            count.folders.setdefault(folder, 0)
 
 
 def snapshot_counts(
@@ -76,24 +100,64 @@ def snapshot_counts(
             continue
         if kind != "node":
             continue
-        path = obj.get("path", "")
-        owner = _owner(path, wanted)
-        if owner is None:
-            continue
-        count = counts[owner]
-        count.present = True
-        if path == owner:
-            continue
-        if obj.get("type") == "file":
-            count.files += 1
-            count.bytes += int(obj.get("size") or 0)
-        elif obj.get("type") == "dir":
-            count.dirs += 1
+        for count in counts.values():
+            _add(count, obj)
     return snap, counts
 
 
 def _slack(expected: int, tolerance: float, floor: int) -> int:
     return max(floor, math.ceil(expected * tolerance))
+
+
+def _listed_name(name: str) -> str:
+    """``name`` as ``restic ls --json`` prints it: each non-UTF-8 byte is U+FFFD."""
+    return re.sub("[\udc80-\udcff]", "\ufffd", name)
+
+
+def _positions(names: Sequence[str], after: SourceCount) -> str:
+    """Where ``names`` stand among the live folders in byte order, from 1.
+
+    ``find SRC -mindepth 1 -maxdepth 1 -type d | LC_ALL=C sort`` lists the same
+    folders in the same order (hidden, excluded and mounted ones included).
+    """
+    order = sorted(after.folders, key=os.fsencode)
+    at = sorted(order.index(name) + 1 for name in names[:MAX_POSITIONS])
+    more = ", ..." if len(names) > MAX_POSITIONS else ""
+    return f"(no. {', '.join(map(str, at))}{more} by name)"
+
+
+def _judge_folders(
+    snap: PathCount, before: SourceCount, after: SourceCount
+) -> tuple[dict, list[str]]:
+    """(counts, problems) for the direct child folders of one source.
+
+    Only a folder in scope both before and after the run is held to the
+    snapshot: one that was created, removed or mounted over meanwhile may be
+    absent from it.
+    """
+    wanted = {}
+    for name in sorted(after.folders, key=os.fsencode):
+        files = (before.folders.get(name), after.folders[name])
+        if None not in files:
+            wanted[name] = min(files)
+    stored = {name: snap.folders.get(_listed_name(name)) for name in wanted}
+    absent = [name for name in wanted if stored[name] is None]
+    hollow = [name for name in wanted if wanted[name] and stored[name] == 0]
+    problems = []
+    if absent:
+        problems.append(
+            f"{len(absent)} folder(s) not in snapshot {_positions(absent, after)}"
+        )
+    if hollow:
+        problems.append(
+            f"{len(hollow)} folder(s) without their files {_positions(hollow, after)}"
+        )
+    facts = {
+        "folders_checked": len(wanted),
+        "folders_absent": len(absent),
+        "folders_without_files": len(hollow),
+    }
+    return facts, problems
 
 
 def judge(
@@ -107,15 +171,21 @@ def judge(
 
     The live count is taken before and after the backup; files that came or
     went during the run make the two differ, so the snapshot is held to the
-    smaller of them, minus a small slack.
+    smaller of them, minus a small slack. The source itself and its direct
+    child folders have no slack.
     """
     expected_files = min(before.files, after.files)
     expected_bytes = min(before.bytes, after.bytes)
     file_floor = expected_files - _slack(expected_files, tolerance, MIN_FILE_SLACK)
     byte_floor = expected_bytes - _slack(expected_bytes, tolerance, MIN_BYTE_SLACK)
+    folder_facts, folder_problems = _judge_folders(snap, before, after)
     problems = []
+    if not snap.present:
+        problems.append("source not in snapshot")
     if expected_files and snap.files == 0:
         problems.append("no files in snapshot")
+    if snap.present:
+        problems += folder_problems
     if snap.files < file_floor:
         problems.append(f"files {snap.files} < {file_floor}")
     if snap.bytes < byte_floor:
@@ -127,6 +197,7 @@ def judge(
         "snapshot_files": snap.files,
         "snapshot_bytes": snap.bytes,
         "snapshot_dirs": snap.dirs,
+        **folder_facts,
         "live_files_before": before.files,
         "live_files_after": after.files,
         "live_bytes_before": before.bytes,
@@ -154,6 +225,7 @@ def coverage_report(
     rows = []
     for path, count in counts.items():
         row: dict = asdict(count)
+        del row["folders"]
         row["ok"] = count.present
         if compare_live:
             if os.path.isdir(path):
