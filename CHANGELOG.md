@@ -7,6 +7,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `snapshot restore-test`: removing its scratch folder leaves the mode of folders alone that a
+  restored link leads to.
+
 ## [0.17.2] - 2026-12-25
 
 ### Fixed

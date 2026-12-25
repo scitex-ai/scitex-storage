@@ -341,8 +341,11 @@ def remove_scratch(scratch: Path, run_id: str) -> bool:
         return False
     for dirpath, dirnames, _ in os.walk(scratch):
         for name in dirnames:  # restored dirs keep their snapshot modes
+            folder = os.path.join(dirpath, name)
+            if os.path.islink(folder):  # chmod would change where it leads
+                continue
             try:
-                os.chmod(os.path.join(dirpath, name), 0o700)
+                os.chmod(folder, 0o700)
             except OSError:
                 pass
     shutil.rmtree(scratch)
