@@ -1,0 +1,15 @@
+[Unit]
+Description=Record that %i failed in the snapshot status file (the alarm mails it)
+
+[Service]
+Type=oneshot
+User=scitex-backup
+Group=scitex-backup
+EnvironmentFile=/etc/scitex-backup/snapshot.env
+LoadCredential=restic-pass:/etc/scitex-backup/restic.pass
+Environment=SCITEX_STORAGE_SNAPSHOT_PASSWORD_FILE=%d/restic-pass
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/scitex-backup
+ExecStart=/opt/scitex-storage/bin/scitex-storage snapshot mark-failed --detail "%i failed (see journalctl -u %i)"

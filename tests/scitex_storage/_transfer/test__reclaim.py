@@ -296,12 +296,140 @@ def test_manifest_round_trips_through_dict():
         run_id="r1",
         reclaimed_at=123.0,
         archive_root=None,
-        entries=[ReclaimEntry(original="/a", archived="/a/.old/r1/a", size_bytes=1, file_count=1)],
+        entries=[
+            ReclaimEntry(
+                original="/a", archived="/a/.old/r1/a", size_bytes=1, file_count=1
+            )
+        ],
     )
     # Act
     back = ReclaimManifest.from_dict(m.to_dict())
     # Assert
     assert back.entries[0].original == "/a" and back.restored is False
+
+
+# --------------------------------------------------------------------------
+# cross-filesystem moves keep holes, refuse a run that cannot fit, and record
+# every move (regression: 2026-12-04 compute-04, 31 GiB freed became 610 GiB).
+# --------------------------------------------------------------------------
+
+MIB = 1 << 20
+
+
+@pytest.fixture
+def other_fs(tmp_path):
+    """An archive root on a DIFFERENT filesystem (tmpfs /dev/shm)."""
+    shm = Path("/dev/shm")
+    if not shm.is_dir() or os.stat(shm).st_dev == os.stat(tmp_path).st_dev:
+        pytest.skip("needs /dev/shm on a filesystem other than tmp_path")
+    root = shm / f"stx-reclaim-test-{os.getpid()}-{tmp_path.name}"
+    root.mkdir()
+    yield root
+    import shutil
+
+    shutil.rmtree(root, ignore_errors=True)
+
+
+def _sparse_file(path: Path, apparent: int, data: bytes = b"payload") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "wb") as stream:
+        stream.write(data)
+        stream.truncate(apparent)
+    return path
+
+
+def _capture(action):
+    """Run ``action``; return the exception it raised, or None. Never asserts."""
+    try:
+        action()
+    except Exception as exc:  # noqa: BLE001 -- the test inspects it
+        return exc
+    return None
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for block in iter(lambda: stream.read(MIB), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def test_cross_fs_reclaim_keeps_a_sparse_file_sparse(tmp_path, other_fs, sandbox_home):
+    # Arrange
+    src = tmp_path / "tree"
+    _sparse_file(src / "capacity-control", 256 * MIB)
+    plan = plan_reclaim([src], run_id="sparse1", archive_root=str(other_fs))
+    # Act
+    apply_reclaim(plan)
+    # Assert
+    archived = Path(plan.entries[0].archived) / "capacity-control"
+    assert os.stat(archived).st_blocks * 512 < 8 * MIB
+
+
+def test_cross_fs_reclaim_preserves_sparse_content(tmp_path, other_fs, sandbox_home):
+    # Arrange
+    src = tmp_path / "tree"
+    original = _sparse_file(src / "capacity-control", 64 * MIB, data=b"head-bytes")
+    want = _sha256(original)
+    plan = plan_reclaim([src], run_id="sparse2", archive_root=str(other_fs))
+    # Act
+    apply_reclaim(plan)
+    # Assert
+    assert _sha256(Path(plan.entries[0].archived) / "capacity-control") == want
+
+
+def test_cross_fs_reclaim_removes_the_source_after_copy(
+    tmp_path, other_fs, sandbox_home
+):
+    # Arrange
+    src = tmp_path / "tree"
+    _sparse_file(src / "f", MIB)
+    plan = plan_reclaim([src], run_id="sparse3", archive_root=str(other_fs))
+    # Act
+    apply_reclaim(plan)
+    # Assert
+    assert not src.exists()
+
+
+def test_run_preflight_refuses_when_apparent_size_exceeds_free_space(
+    tmp_path, other_fs, sandbox_home
+):
+    # Arrange -- apparent size beyond the destination's free space (still sparse here)
+    free = os.statvfs(other_fs).f_bavail * os.statvfs(other_fs).f_frsize
+    src = tmp_path / "tree"
+    _sparse_file(src / "huge", free + 1024 * MIB)
+    plan = plan_reclaim([src], run_id="sparse4", archive_root=str(other_fs))
+    # Act
+    error = _capture(lambda: apply_reclaim(plan))
+    # Assert
+    assert type(error).__name__ == "InsufficientSpaceError" and src.exists()
+
+
+@pytest.fixture
+def non_root():
+    """Unreadable files only exist for non-root users (root ignores modes)."""
+    if os.geteuid() == 0:
+        pytest.skip("running as root: an unreadable file cannot be made")
+
+
+def test_stopped_run_still_records_completed_moves(tmp_path, other_fs, sandbox_home, non_root):
+    # Arrange -- the second source cannot be read, so its copy fails
+    first = tmp_path / "a"
+    _sparse_file(first / "f", MIB)
+    second = tmp_path / "b"
+    _sparse_file(second / "secret", MIB)
+    (second / "secret").chmod(0)
+    plan = plan_reclaim([first, second], run_id="sparse5", archive_root=str(other_fs))
+    # Act
+    _capture(lambda: apply_reclaim(plan))
+    (second / "secret").chmod(0o600)
+    # Assert
+    assert [e.original for e in load_manifest("sparse5").entries] == [
+        str(first.resolve())
+    ]
 
 
 # EOF

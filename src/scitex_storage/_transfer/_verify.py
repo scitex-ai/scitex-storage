@@ -109,8 +109,8 @@ class TransferVerdict:
 
 
 def verify_transfer(
-    expected_count: int,
-    expected_bytes: int,
+    expected_count: int | None,
+    expected_bytes: int | None,
     observed: RemoteTally,
     explained_shortfall: int = 0,
     shortfall_reason: str = "",
@@ -139,7 +139,22 @@ def verify_transfer(
     if explained_shortfall < 0:
         raise ValueError("explained_shortfall cannot be negative")
 
-    baseline = expected_count - explained_shortfall
+    baseline = (
+        expected_count - explained_shortfall if expected_count is not None else None
+    )
+
+    if baseline is None or expected_bytes is None:
+        return TransferVerdict(
+            verdict=COULD_NOT_LOOK,
+            expected_count=baseline,
+            observed_count=observed.entry_count,
+            expected_bytes=expected_bytes,
+            observed_bytes=observed.size_bytes,
+            evidence=(
+                "source tally produced no usable baseline -- the source must NOT "
+                "be removed on an unanswered check"
+            ),
+        )
 
     if observed.entry_count is None or observed.size_bytes is None:
         return TransferVerdict(
@@ -221,13 +236,64 @@ def verify_transfer(
 #: Count every non-directory entry -- regular files, symlinks (including
 #: symlinks to directories, which rsync -a writes as symlinks), devices.
 #: `-type f` is the wrong baseline and cost a false alarm on 2026-07-23.
+#:
+#: PORTABLE on purpose. QNAP NASes ship BusyBox 1.24 ``find``, which has no
+#: ``-printf``; with ``2>/dev/null`` the old ``-printf x | wc -c`` form printed
+#: NOTHING and was read as "0 entries", a false MISMATCH on a complete copy
+#: (measured 2026-11-16 on scitex-nas-01/02). ``-print0 | tr -dc '\\000' | wc -c``
+#: counts one NUL per entry on GNU and BusyBox alike and is safe for any
+#: filename, newlines included.
 REMOTE_TALLY_CMD = (
-    "find {path} ! -type d -printf x 2>/dev/null | wc -c; "
+    "find {path} ! -type d -print0 2>/dev/null | tr -dc '\\000' | wc -c; "
     "du -sb {path} 2>/dev/null | cut -f1"
 )
 
 
-def local_tally(path: str) -> RemoteTally:
+def is_excluded(rel: str, patterns: tuple[str, ...], *, is_dir: bool = False) -> bool:
+    """Match a transfer-relative entry against rsync-style excludes.
+
+    A trailing slash matches real directories and their descendants, never
+    a same-named file or symlink. Callers inspecting an actual directory
+    pass ``is_dir=True``; path prefixes already identify ancestor directories.
+    Basename, root-anchored and relative path matching remain shared by the
+    count and independent content verification baselines.
+    """
+    import fnmatch
+
+    if not patterns:
+        return False
+    relative = rel.replace("\\", "/")
+    parts = relative.split("/")
+    for raw in patterns:
+        pat = raw.rstrip("/")
+        if not pat:
+            continue
+        candidates = [relative]
+        if raw.endswith("/"):
+            candidates = [
+                "/".join(parts[:count]) for count in range(1, len(parts) + int(is_dir))
+            ]
+        for candidate in candidates:
+            components = candidate.split("/")
+            if "/" not in pat:
+                if any(fnmatch.fnmatchcase(part, pat) for part in components):
+                    return True
+            else:
+                anchored = pat.startswith("/")
+                pattern = pat.lstrip("/")
+                if fnmatch.fnmatchcase(candidate, pattern) or fnmatch.fnmatchcase(
+                    candidate, pattern + "/*"
+                ):
+                    return True
+                if not anchored and any(
+                    fnmatch.fnmatchcase("/".join(components[i:]), pattern)
+                    for i in range(1, len(components))
+                ):
+                    return True
+    return False
+
+
+def local_tally(path: str, *, exclude: tuple[str, ...] = ()) -> RemoteTally:
     """Tally the SOURCE with exactly the semantics :data:`REMOTE_TALLY_CMD` uses.
 
     This exists so both sides of the comparison are measured the same way.
@@ -262,26 +328,34 @@ def local_tally(path: str) -> RemoteTally:
 
     entries = 0
     total = 0
+
+    def walk_failed(exc: OSError) -> None:
+        raise exc
+
     try:
-        for root, dirnames, filenames in os.walk(path, followlinks=False):
+        for root, dirnames, filenames in os.walk(
+            path, followlinks=False, onerror=walk_failed
+        ):
             for name in filenames:
                 full = os.path.join(root, name)
+                if exclude and is_excluded(os.path.relpath(full, path), exclude):
+                    continue
                 entries += 1
-                try:
-                    total += os.lstat(full).st_size
-                except OSError:
-                    pass
+                total += os.lstat(full).st_size
             # A symlink pointing at a directory lands in dirnames, not
             # filenames -- count it as an entry and do not descend.
             keep: list[str] = []
             for name in dirnames:
                 full = os.path.join(root, name)
+                if exclude and is_excluded(
+                    os.path.relpath(full, path),
+                    exclude,
+                    is_dir=not os.path.islink(full),
+                ):
+                    continue  # excluded trees are never sent, so never counted
                 if os.path.islink(full):
                     entries += 1
-                    try:
-                        total += os.lstat(full).st_size
-                    except OSError:
-                        pass
+                    total += os.lstat(full).st_size
                 else:
                     keep.append(name)
             dirnames[:] = keep
@@ -316,7 +390,10 @@ def parse_remote_tally(stdout: str) -> RemoteTally:
         size = int(lines[1])
     except ValueError:
         size = None
-    detail = "" if count is not None and size is not None else f"unparseable: {stdout!r}"
+    detail = (
+        "" if count is not None and size is not None else f"unparseable: {stdout!r}"
+    )
     return RemoteTally(entry_count=count, size_bytes=size, detail=detail)
+
 
 # EOF

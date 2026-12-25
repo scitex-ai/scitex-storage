@@ -17,8 +17,9 @@ age-only sweep before this tool existed).
 
 Design constraints:
 
-* **Referenced files are never candidates.** A file is referenced iff some
-  symlink directly inside the scanned directory resolves to it. Referenced
+* **Referenced files are never candidates.** A file is referenced iff a
+  symlink resolves to it that stands in the scanned directory, in any folder
+  above it, or in a direct subfolder of it or of its parent. Referenced
   files are excluded from the removal set regardless of ``keep``.
 * **Plan/apply split.** :func:`plan_prune` only computes what *would* be
   removed; it never touches the filesystem. :func:`apply_prune` is the only
@@ -85,21 +86,39 @@ class ApplyResult:
         return sum(c.size for c in self.removed)
 
 
-def _referenced_targets(directory: Path) -> set[Path]:
-    """Resolve every symlink directly inside ``directory`` to its target.
+def _link_folders(directory: Path) -> list[Path]:
+    """Folders whose own links are read: where a link to a build can stand.
 
-    Only targets that themselves resolve to a path inside ``directory`` are
-    returned — an external symlink cannot protect a candidate here, and a
-    target outside the directory is out of scope for this rotation.
+    ``directory``, every folder above it, and the direct subfolders of
+    ``directory`` and of its parent. Whole trees are not walked, so a link
+    that stands anywhere else is not seen.
+    """
+    folders = [directory, *directory.parents]
+    for base in {directory, directory.parent} - {Path("/")}:
+        with os.scandir(base) as it:
+            folders += [Path(e.path) for e in it if e.is_dir(follow_symlinks=False)]
+    return list(dict.fromkeys(folders))
+
+
+def _referenced_targets(directory: Path) -> set[Path]:
+    """Files directly inside ``directory`` that some link resolves to.
+
+    Links are read in :func:`_link_folders`. ``directory`` and its parent
+    must be readable; any other folder this user may not list is passed over.
     """
     targets: set[Path] = set()
-    with os.scandir(directory) as it:
-        for entry in it:
-            if not entry.is_symlink():
-                continue
+    for folder in _link_folders(directory):
+        try:
+            with os.scandir(folder) as it:
+                links = [entry.path for entry in it if entry.is_symlink()]
+        except OSError:
+            if folder in (directory, directory.parent):
+                raise
+            continue
+        for link in links:
             try:
-                resolved = Path(entry.path).resolve()
-            except OSError:
+                resolved = Path(link).resolve()
+            except (OSError, RuntimeError):
                 continue
             if resolved.parent == directory:
                 targets.add(resolved)
@@ -209,7 +228,8 @@ def apply_prune(plan: PrunePlan) -> ApplyResult:
 
     1. Re-checks it is still a plain (non-symlink) file — raises rather
        than removing anything that changed shape since the plan was
-       computed (e.g. became a symlink).
+       computed (e.g. became a symlink, was written again under the same
+       name, or became the target of a link).
     2. Checks ``/proc`` for any process with it currently open — if any
        are found, the candidate is skipped (not unlinked, not raised) and
        recorded in ``ApplyResult.skipped_in_use`` so the caller can report
@@ -224,6 +244,17 @@ def apply_prune(plan: PrunePlan) -> ApplyResult:
             raise FileExistsError(
                 f"refusing to remove {c.path}: no longer a plain file "
                 "(changed since the plan was computed?)"
+            )
+        now = c.path.lstat()
+        if (now.st_size, now.st_mtime) != (c.size, c.mtime):
+            raise FileExistsError(
+                f"refusing to remove {c.path}: its content changed since the "
+                "plan was computed"
+            )
+        if c.path in _referenced_targets(plan.directory):
+            raise FileExistsError(
+                f"refusing to remove {c.path}: a link points to it since the "
+                "plan was computed"
             )
         pids = _pids_with_open_fd(c.path)
         if pids:

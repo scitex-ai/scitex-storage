@@ -1,0 +1,9 @@
+[Unit]
+Description=scitex-storage restore test, Wednesdays 05:00
+
+[Timer]
+OnCalendar=Wed *-*-* 05:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

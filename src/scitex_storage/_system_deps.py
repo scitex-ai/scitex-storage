@@ -94,7 +94,7 @@ schema change in a hurry.
 
 from __future__ import annotations
 
-import scitex_logging as slogging
+import sys
 
 # (package, purpose). EVERY ENTRY HERE MUST BE INSTALLABLE BY `apt-get
 # install <package>` ON A STOCK DEBIAN/UBUNTU. This federation has no field
@@ -182,13 +182,13 @@ def provide():
 
 
 def _main() -> int:
-    slogging.getPlainConsole(__name__).emit("\n".join(PACKAGE_NAMES))
+    sys.stdout.write("\n".join(PACKAGE_NAMES) + "\n")
     return 0
 
 
 if __name__ == "__main__":
-    import scitex_logging as slogging
+    import sys
 
-    raise SystemExit(_main())
+    sys.exit(_main())
 
 # EOF

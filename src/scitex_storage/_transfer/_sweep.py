@@ -5,7 +5,7 @@
 The MVP verb behind ``scitex-storage sweep`` — the Spartan/GPFS-inode-crisis
 counterpart to ``images prune``. A directory with many small files consumes
 one inode per file; tarring it collapses that to one inode (the tar itself),
-with zero content loss (``tar xf`` recovers everything).
+and ``tar xpf`` gives back every entry (not extended attributes or ACLs).
 
 Design constraints, informed directly by scitex-hpc (Spartan execution
 owner) reviewing this design before it was built:
@@ -30,23 +30,28 @@ owner) reviewing this design before it was built:
 * **One candidate at a time, walltime-aware.** :func:`apply_sweep` checks
   remaining SLURM walltime before starting each candidate and stops
   gracefully (never starts a candidate it likely can't finish) rather than
-  risking a mid-tar kill. Each candidate's own tar-build/verify/rename/
-  delete is otherwise atomic — a kill mid-candidate leaves the original
-  directory untouched (verification only happens against a *temp* tar name;
-  the original is only removed after a successful rename to the final name).
+  risking a mid-tar kill. A kill before the removal leaves the original
+  directory untouched.
+* **Compare, then remove.** The tar is read back and compared with the folder
+  as it is at that moment; any difference keeps the folder (``_sweep_pack``).
 """
 
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
-import tarfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .._measure._scan import scan
+from ._reclaim_copy import _listing
+from ._sweep_pack import (
+    SweepRefusedError,
+    count_files,
+    pack_and_remove,
+    refuse_untarable,
+)
 
 DEFAULT_MIN_AGE_SECONDS = 24 * 60 * 60  # 24h
 
@@ -221,7 +226,7 @@ class SweptCandidate:
     candidate: SweepCandidate
     tar_path: Path
     tar_size: int
-    member_count: int  # files actually written into the tar (source of truth)
+    member_count: int  # files in the tar, without folders and links to folders
     reclaimed_inodes: int
 
 
@@ -319,17 +324,15 @@ def _remaining_walltime_seconds() -> float | None:
 
 
 def _sweep_one(candidate: SweepCandidate) -> SweptCandidate:
-    """Tar ``candidate.path`` in place, verify, then remove the original.
+    """Replace ``candidate.path`` by a tar that is proven to hold all of it.
 
-    Single directory walk (builds the tar and counts members together —
-    no redundant re-scan, since GPFS metadata ops are slow at high inode
-    utilization). Writes to a temp name first; only renames to the final
-    ``<name>.tar`` (and only then removes the original) once the tar is
-    confirmed non-empty. A crash mid-write leaves the temp file and the
-    original directory both present -- never a data-loss state.
+    The tar is written under a temporary name, read back and compared with the
+    folder as it then is; see ``_sweep_pack``. Any difference or change keeps
+    the folder, removes the tar and raises. A crash before that leaves the
+    temporary tar and the whole folder.
     """
     tar_path = candidate.path.parent / f"{candidate.name}.tar"
-    if tar_path.exists():
+    if os.path.lexists(tar_path):
         raise FileExistsError(
             f"refusing to sweep {candidate.path}: {tar_path} already exists"
         )
@@ -350,43 +353,21 @@ def _sweep_one(candidate: SweepCandidate) -> SweptCandidate:
             f"filesystem as the source. Free space there first, or sweep a "
             f"smaller candidate."
         )
-    tmp_path = candidate.path.parent / f".{candidate.name}.tar.sweeping"
-    if tmp_path.exists():
-        tmp_path.unlink()  # leftover from a prior interrupted attempt
-
-    member_count = 0
     try:
-        with tarfile.open(tmp_path, "w") as tar:
-            for dirpath, dirnames, filenames in os.walk(
-                candidate.path, topdown=True, followlinks=False
-            ):
-                # Never descend into symlinked directories (matches scan()'s doctrine).
-                dirnames[:] = [
-                    d
-                    for d in dirnames
-                    if not os.path.islink(os.path.join(dirpath, d))
-                ]
-                for fname in filenames:
-                    fpath = os.path.join(dirpath, fname)
-                    arcname = os.path.join(
-                        candidate.name, os.path.relpath(fpath, candidate.path)
-                    )
-                    tar.add(fpath, arcname=arcname, recursive=False)
-                    member_count += 1
-    except OSError:
-        tmp_path.unlink(missing_ok=True)
-        raise
-
+        listing = _listing(candidate.path)
+    except OSError as error:
+        raise SweepRefusedError(
+            f"{candidate.path} was not swept: it could not be listed ({error})."
+        ) from error
+    refuse_untarable(candidate.path, listing)
+    member_count = count_files(candidate.path, listing)
     if member_count == 0:
-        tmp_path.unlink()
-        raise RuntimeError(
-            f"refusing to sweep {candidate.path}: tar ended up with 0 "
-            "members (directory changed since planning?) -- leaving the "
-            "original untouched"
+        raise SweepRefusedError(
+            f"{candidate.path} was not swept: it holds no files any more."
         )
-
-    tmp_path.rename(tar_path)
-    shutil.rmtree(candidate.path)
+    tmp_path = candidate.path.parent / f".{candidate.name}.tar.sweeping"
+    tmp_path.unlink(missing_ok=True)  # leftover from a prior interrupted attempt
+    pack_and_remove(candidate.path, listing, tmp_path, tar_path)
 
     return SweptCandidate(
         candidate=candidate,
