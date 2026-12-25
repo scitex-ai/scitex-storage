@@ -20,7 +20,11 @@ import json
 import click
 
 from .._transfer._audit import refused_transfer
-from .._transfer._archive import apply_archive, plan_archive
+from .._transfer._archive import (
+    ArchivePlaceTakenError,
+    apply_archive,
+    plan_archive,
+)
 from .._transfer._archive_transport import (
     DESTINATIONS,
     RETIRED_DESTINATIONS,
@@ -64,8 +68,8 @@ from ._compat import spec_command_kwargs
     "--remote-path",
     default=None,
     callback=_remote_path_option,
-    help="Remote path starting with / or ~/. Default: mirror SOURCE's "
-    "absolute path under ~/scitex-storage-archive.",
+    help="Remote path starting with / or ~/. Default: SOURCE's absolute "
+    "path under ~/scitex-storage-archive/<machine>/<UTC time>.",
 )
 @click.option(
     "--exclude",
@@ -138,17 +142,18 @@ def backup_cmd(
                 err=True,
             )
     plan = plan_archive(source, destination, remote_path=remote_path)
-    manifest = (
-        apply_archive(
-            plan,
-            checksum=checksum,
-            exclude=exclude_patterns,
-            verify_content_too=verify_content_too,
-            remove_source=False,
-        )
-        if do_apply
-        else None
-    )
+    manifest = None
+    if do_apply:
+        try:
+            manifest = apply_archive(
+                plan,
+                checksum=checksum,
+                exclude=exclude_patterns,
+                verify_content_too=verify_content_too,
+                remove_source=False,
+            )
+        except ArchivePlaceTakenError as exc:
+            raise click.ClickException(str(exc)) from exc
     if as_json:
         payload = archive_plan_to_json_dict(plan, applied=do_apply, manifest=manifest)
         if notice:

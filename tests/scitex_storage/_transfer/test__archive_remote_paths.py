@@ -1,5 +1,7 @@
 """Archive and backup must not guess a remote working directory."""
 
+from socket import gethostname
+
 import pytest
 from click.testing import CliRunner
 
@@ -78,11 +80,11 @@ def test_plan_preserves_explicit_remote_locations(source, remote):
 @pytest.mark.requires_fd
 def test_default_remote_location_still_uses_remote_home(source):
     # Arrange
-    expected = f"~/scitex-storage-archive{source.resolve()}"
+    root = f"~/scitex-storage-archive/{gethostname()}/"
     # Act
     plan = plan_archive(source, "scitex-nas-02")
     # Assert
-    assert plan.remote_path == expected
+    assert plan.remote_path.startswith(root)
 
 
 def test_apply_rejects_legacy_relative_plan_before_reading_source(tmp_path):

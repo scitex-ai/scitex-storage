@@ -7,6 +7,14 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- *`archive`, `backup` and `tier`* never write over data that is already at the remote place: when it
+  holds anything the source does not hold with the same content, nothing is sent. A second archive
+  of the same path replaced the first one before. The default place now has the machine name and
+  the UTC time in it (`~/scitex-storage-archive/<machine>/<time>/<path>`); `restore` still finds
+  archives at the old place.
+
 ### Changed
 
 - All tests of a release run on GitHub's machines, with the same programs as before (rsync, fd,

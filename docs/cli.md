@@ -185,7 +185,7 @@ scitex-storage sweep-restorable --verify-remote [--max-seconds S] [--yes]
 |---|---|---|
 | `ROOT` | (required) | Directory on the hot volume to tier from |
 | `--to` | (required) | Colder host; same fixed list as `archive --to` |
-| `--remote-root` | `~/scitex-storage-archive` | Each unit mirrors its absolute path under it |
+| `--remote-root` | `~/scitex-storage-archive` | Each unit goes to its absolute path under `<root>/<machine>/<UTC time>` |
 | `--cold-after-days` | 90 | Cold when every file's atime AND mtime is older than this |
 | `--min-size` | `100M` | Smallest unit worth moving (binary units: `500M`, `1.5G`, `2TiB`) |
 | `--exclude PATTERN` | — | rsync-style pattern relative to `ROOT` that never moves (repeatable) |

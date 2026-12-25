@@ -17,6 +17,7 @@ from .._report import (
 )
 from .._transfer._archive import (
     DESTINATIONS,
+    ArchivePlaceTakenError,
     _rsync_binary,
     apply_archive,
     apply_restore,
@@ -107,8 +108,8 @@ def _require_rsync() -> None:
     "--remote-path",
     default=None,
     callback=_remote_path_option,
-    help="Remote path starting with / or ~/. Default: mirror SOURCE's "
-    "absolute path under ~/scitex-storage-archive.",
+    help="Remote path starting with / or ~/. Default: SOURCE's absolute "
+    "path under ~/scitex-storage-archive/<machine>/<UTC time>.",
 )
 @click.option(
     "--exclude",
@@ -221,17 +222,18 @@ def archive_cmd(
                 err=True,
             )
     plan = plan_archive(source, destination, remote_path=remote_path)
-    manifest = (
-        apply_archive(
-            plan,
-            checksum=checksum,
-            exclude=exclude_patterns,
-            verify_content_too=verify_content_too,
-            retire_source=retire_source,
-        )
-        if do_apply
-        else None
-    )
+    manifest = None
+    if do_apply:
+        try:
+            manifest = apply_archive(
+                plan,
+                checksum=checksum,
+                exclude=exclude_patterns,
+                verify_content_too=verify_content_too,
+                retire_source=retire_source,
+            )
+        except ArchivePlaceTakenError as exc:
+            raise click.ClickException(str(exc)) from exc
     if as_json:
         payload = archive_plan_to_json_dict(plan, applied=do_apply, manifest=manifest)
         if notice:

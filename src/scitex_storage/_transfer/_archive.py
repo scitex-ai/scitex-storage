@@ -129,6 +129,49 @@ class ArchiveNotVerifiedError(RuntimeError):
     """
 
 
+class ArchivePlaceTakenError(FileExistsError):
+    """The remote place already holds data this archive would replace.
+
+    Raised before a byte is sent: neither the source nor the data at the
+    place was touched.
+    """
+
+
+def _refuse_taken_place(plan: ArchivePlan, baseline, exclude, runner) -> None:
+    """Refuse a remote place that holds anything the source does not hold.
+
+    Entries identical to the source are what an interrupted run leaves
+    behind; sending over them again loses nothing. An answer that cannot be
+    read refuses as well.
+    """
+    place = _quote_remote_path(plan.remote_path)
+    probe = exec_remote(
+        plan.destination,
+        f"if [ -e {place} ] || [ -L {place} ]; then "
+        f"{REMOTE_DIGEST_CMD.format(path=place)}; fi",
+        runner=runner,
+    )
+    if probe.success and not probe.stdout.strip():
+        return
+    present = parse_remote_manifest(probe.stdout, probe_succeeded=probe.success)
+    where = f"{plan.destination}:{plan.remote_path}"
+    if not present.usable or present.unreadable:
+        raise RuntimeError(
+            f"refusing to archive to {where}: could not read what is already "
+            f"there (exit {probe.returncode}) {probe.stderr.strip()} -- source "
+            f"left untouched."
+        )
+    ours = (baseline or _source_manifest(plan, exclude)).digests
+    other = sorted(k for k, v in present.digests.items() if ours.get(k) != v)
+    if other:
+        raise ArchivePlaceTakenError(
+            f"refusing to archive to {where}: it already holds {len(other)} "
+            f"entries that the source does not hold with the same content, for "
+            f"example {other[0]!r} -- nothing was sent and the source is "
+            f"untouched. Choose another place with --remote-path."
+        )
+
+
 def plan_archive(
     source: str | Path,
     destination: str,
@@ -259,6 +302,7 @@ def apply_archive(
     source_identity = plan.source.stat().st_dev, plan.source.stat().st_ino
     if runner is None:
         _rsync_binary()
+    _refuse_taken_place(plan, baseline, exclude, runner)
     remote_parent = posixpath.dirname(plan.remote_path)
     # A file is pushed INTO remote_path, so that directory itself must exist;
     # a directory's contents are pushed to remote_path, which rsync creates.

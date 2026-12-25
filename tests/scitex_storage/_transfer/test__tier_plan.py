@@ -282,4 +282,4 @@ def test_remote_path_mirrors_the_absolute_path(volume, proc):
     # Act
     plan = _plan(volume, proc, remote_root="/archive")
     # Assert
-    assert plan.units[0].remote_path == "/archive/" + str(path.resolve()).lstrip("/")
+    assert plan.units[0].remote_path.endswith("Z" + str(path.resolve()))

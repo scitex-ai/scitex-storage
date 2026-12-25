@@ -445,7 +445,7 @@ def test_plan_archive_default_remote_path_mirrors_source(tmp_path, sandbox_home)
     # Act
     plan = plan_archive(source, "nas")
     # Assert
-    assert plan.remote_path == f"~/scitex-storage-archive{source}"
+    assert plan.remote_path.endswith(f"Z{source}")
 
 
 @pytest.mark.requires_fd
@@ -759,7 +759,7 @@ def test_apply_archive_creates_the_remote_parent_directory_first(
     # Act
     apply_archive(plan, runner=runner)
     # Assert
-    assert "mkdir -p" in runner.calls[0][-1]
+    assert "mkdir -p" in runner.calls[1][-1]
 
 
 @pytest.mark.requires_fd
