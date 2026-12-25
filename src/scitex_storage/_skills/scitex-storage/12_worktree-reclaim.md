@@ -57,7 +57,7 @@ state is re-read when older than 60 s).
 `git worktree remove` deletes ignored files silently. The plan walks every
 ignored entry (git reports a wholly ignored directory as one `dir/` entry; its
 contents are matched too). Files matching the rescue list are copied to
-`<run>/rescued/<repo>/<worktree>/...` before removal, symlinks as symlinks
+`<run>/rescued/<repo>/<worktree>-<mark of its full path>/...` before removal, symlinks as symlinks
 (dangling ones included). The rest are listed under `lost` with file counts;
 unless they are caches, they keep the worktree (gate 8).
 

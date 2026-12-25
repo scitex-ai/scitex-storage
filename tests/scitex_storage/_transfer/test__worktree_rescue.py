@@ -77,6 +77,17 @@ def test_rescue_recreates_symlinks_as_symlinks(tmp_path):
     assert os.readlink(tmp_path / "out" / "dangling") == "missing-target"
 
 
+def test_rescue_refuses_a_target_that_exists(tmp_path):
+    # Arrange
+    for folder, text in (("wt", "mine"), ("out", "theirs")):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "notes.md").write_text(text)
+    # Act
+    # Assert
+    with pytest.raises(FileExistsError, match="refusing to write over"):
+        rescue(tmp_path / "wt", ["notes.md"], tmp_path / "out")
+
+
 def test_lost_summary_counts_files_per_entry(tmp_path):
     # Arrange
     (tmp_path / "build").mkdir()

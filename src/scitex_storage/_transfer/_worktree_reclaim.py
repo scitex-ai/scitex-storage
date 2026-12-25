@@ -36,6 +36,7 @@ before anything is copied or removed, then an ``outcome`` record.
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import json
 import os
 import shutil
@@ -425,6 +426,12 @@ def apply_worktree_reclaim(
     return {**run, "log_dir": str(run_dir), "results": results}
 
 
+def _rescue_folder(run_dir: Path, main: str, worktree: str) -> Path:
+    """One folder per worktree: names repeat, the full path does not."""
+    mark = hashlib.sha256(os.fsencode(worktree)).hexdigest()[:12]
+    return run_dir / "rescued" / Path(main).name / f"{Path(worktree).name}-{mark}"
+
+
 def _act(planned: WorktreeVerdict, plan, ctx, log: Path, run_dir: Path) -> dict:
     if not planned.eligible:
         record = _record(
@@ -465,7 +472,7 @@ def _act(planned: WorktreeVerdict, plan, ctx, log: Path, run_dir: Path) -> dict:
         record = _record(fresh, phase="outcome", result="skipped", reason=reason)
         _append(log, record)
         return record
-    dest = run_dir / "rescued" / Path(main).name / Path(info.path).name
+    dest = _rescue_folder(run_dir, main, info.path)
     _append(
         log,
         _record(

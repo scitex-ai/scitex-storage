@@ -405,14 +405,7 @@ def test_rescue_copies_a_gitignored_file(repo, proc, tmp_path):
     # Act
     result = _apply(_plan(repo, proc, tmp_path), proc, tmp_path)
     # Assert
-    rescued = (
-        Path(result["log_dir"])
-        / "rescued"
-        / "repo"
-        / "agent-a"
-        / "GITIGNORED"
-        / "notes.md"
-    )
+    rescued = Path(result["results"][0]["rescued_to"]) / "GITIGNORED" / "notes.md"
     assert rescued.read_text() == "keep me"
 
 
@@ -424,15 +417,24 @@ def test_rescue_preserves_a_dangling_symlink(repo, proc, tmp_path):
     # Act
     result = _apply(_plan(repo, proc, tmp_path), proc, tmp_path)
     # Assert
-    rescued = (
-        Path(result["log_dir"])
-        / "rescued"
-        / "repo"
-        / "agent-a"
-        / "GITIGNORED"
-        / "dangling"
-    )
+    rescued = Path(result["results"][0]["rescued_to"]) / "GITIGNORED" / "dangling"
     assert os.readlink(rescued) == "/nonexistent/target"
+
+
+def test_worktrees_with_one_folder_name_keep_all_rescued_files(repo, proc, tmp_path):
+    # Arrange
+    for name in ("alice", "bob"):
+        wt = repo / ".worktrees" / name / "fix"
+        _git(repo, "worktree", "add", "-b", f"{name}-fix", str(wt))
+        (wt / "GITIGNORED").mkdir()
+        (wt / "GITIGNORED" / "notes.md").write_text(f"notes of {name}")
+    # Act
+    result = _apply(_plan(repo, proc, tmp_path), proc, tmp_path)
+    # Assert
+    assert {p.read_text() for p in Path(result["log_dir"]).rglob("notes.md")} == {
+        "notes of alice",
+        "notes of bob",
+    }
 
 
 def test_ignored_files_not_rescued_are_reported(repo, proc, tmp_path):
