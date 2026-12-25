@@ -30,6 +30,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   behind `containers/<name>.sif` could be deleted.
 - *`purge --yes`* refuses when `--confirm` does not repeat the path. The plan is made again before the
   deletion, and the second plan had lost this refusal.
+- *`release swap`* writes a relative link that is right when the folder of the link is itself reached
+  through a link, and puts the old target back when the check after the change fails.
 
 ### Changed
 
