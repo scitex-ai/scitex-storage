@@ -25,10 +25,10 @@ def listing(tmp_path, password_file):
         program = tmp_path / "restic"
         program.write_text(
             "#!/bin/sh\n"
-            "echo '{\"struct_type\": \"snapshot\"}'\n"
+            'echo \'{"struct_type": "snapshot"}\'\n'
             "head -c 300000 /dev/zero | tr '\\0' 'w' >&2\n"
             "echo last words >&2\n"
-            "echo '{\"struct_type\": \"node\"}'\n"
+            'echo \'{"struct_type": "node"}\'\n'
             f"exit {code}\n"
         )
         program.chmod(0o755)

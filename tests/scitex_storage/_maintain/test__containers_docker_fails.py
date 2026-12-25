@@ -46,7 +46,7 @@ def test_database_check_raises_when_docker_refuses(docker):
 
 def test_listing_raises_when_inspect_fails(docker):
     # Arrange
-    docker(f"[ \"$1\" = ps ] && {{ echo abc; exit 0; }}\n{DENIED}")
+    docker(f'[ "$1" = ps ] && {{ echo abc; exit 0; }}\n{DENIED}')
     # Act
     # Assert
     with pytest.raises(RuntimeError, match="permission denied"):
@@ -56,7 +56,7 @@ def test_listing_raises_when_inspect_fails(docker):
 def test_a_container_that_ended_meanwhile_is_left_out(docker):
     # Arrange
     docker(
-        "[ \"$1\" = ps ] && { echo abc def; exit 0; }\n"
+        '[ "$1" = ps ] && { echo abc def; exit 0; }\n'
         "echo '[{\"Name\": \"/abc\"}]'; echo 'Error: No such object: def' >&2; exit 1"
     )
     # Act

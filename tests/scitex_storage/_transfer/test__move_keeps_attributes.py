@@ -58,7 +58,7 @@ def refusing_target(tmp_path):
     programs.mkdir()
     (programs / "rsync").write_text(
         "#!/bin/sh\n"
-        "echo 'rsync: [receiver] rsync_xal_set: lsetxattr(\"/t/a\",\"user.owner\")"
+        'echo \'rsync: [receiver] rsync_xal_set: lsetxattr("/t/a","user.owner")'
         " failed: Operation not supported (95)' >&2\n"
         "exit 23\n"
     )

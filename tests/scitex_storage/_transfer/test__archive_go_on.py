@@ -26,7 +26,7 @@ def interrupted(tmp_path, nas, source):
         "#!/bin/sh\n"
         "for last; do :; done\n"
         f"to='{nas}'/${{last#*:??}}\n"
-        f"mkdir -p \"$to\" && cp -f '{source}/a.csv' \"$to/\"\n"
+        f'mkdir -p "$to" && cp -f \'{source}/a.csv\' "$to/"\n'
         "echo connection lost >&2; exit 12\n"
     )
     program.chmod(0o755)

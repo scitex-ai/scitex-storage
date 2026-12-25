@@ -128,8 +128,7 @@ def test_refused_backup_inside_the_source_copies_nothing(source):
 def inside(source, nas):
     """The place of a verified backup is a link into the source by now.
 
-    The copy lies in ``source/keep``; the record is the one of a tree that
-    holds the copy, as if every other check agreed.
+    The later check of the source digest would refuse too, but without saying why.
     """
     _backup(source, nas / "copy")
     (nas / "copy").rename(source / "keep")
