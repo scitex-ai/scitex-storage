@@ -33,6 +33,8 @@ import socket
 import subprocess
 from pathlib import Path
 
+from .._transfer._docker_access import DockerUnavailableError
+
 DB_IMAGE = re.compile(r"(postgres|mysql|mariadb|mongo|redis)", re.I)
 _ANON = re.compile(r"^[0-9a-f]{64}$")
 _SKIP_COMMS = ("docker-proxy", "containerd-shim", "dockerd", "containerd")
@@ -42,10 +44,6 @@ def _docker(*args: str, timeout: float = 60) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["docker", *args], capture_output=True, text=True, timeout=timeout
     )
-
-
-class DockerUnavailableError(RuntimeError):
-    """Docker is installed but did not answer: the containers are unknown."""
 
 
 def _answer(result: subprocess.CompletedProcess, what: str) -> str:
