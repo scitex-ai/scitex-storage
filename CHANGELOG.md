@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-25
+
 ### Added
 
 - `snapshot count --name-folders`: names the folders that a failed `create` gives only as a count
