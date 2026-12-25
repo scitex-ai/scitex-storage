@@ -22,9 +22,10 @@ from scitex_storage._snapshot import (
     read_status,
     snapshot_counts,
 )
+from scitex_storage._snapshot._restic import restic_binary
 
 from ._mounts import mount_tmpfs, mounted, require_mounts
-from .conftest import capture, make_tree
+from .conftest import capture, environ, make_tree
 
 
 def _create_without(source, repo, *lost, status=None):
@@ -112,6 +113,55 @@ def test_compare_live_flags_a_small_missing_folder(source, repo):
     assert report["ok"] is False
 
 
+@pytest.fixture
+def stored(source, repo):
+    """``source``, with a complete snapshot of it in ``repo``."""
+    apply_create(plan_create([str(source)], repo), repo)
+    return source
+
+
+@pytest.fixture
+def locked(source):
+    """``user1`` of ``source``, which this user may not read."""
+    if os.geteuid() == 0:
+        pytest.skip("root reads a mode-000 folder")
+    folder = source / "user1"
+    folder.chmod(0)
+    yield folder
+    folder.chmod(0o755)
+
+
+def test_an_unreadable_folder_fails_create(source, repo, locked):
+    # Arrange
+    plan = plan_create([str(source)], repo)
+    # Act
+    error = capture(lambda: apply_create(plan, repo))
+    # Assert
+    assert "1 folder(s) not readable, files unknown (no. 2 by name)" in str(error)
+
+
+def test_compare_live_does_not_take_an_unreadable_folder_for_empty(
+    stored, locked, repo
+):
+    # Arrange -- stored whole, then closed: only the live side is unknown
+    paths = [str(stored)]
+    # Act
+    report = coverage_report(repo, "latest", paths, compare_live=True)
+    # Assert
+    assert report["paths"][0]["live"]["folders_unreadable"] == 1
+
+
+def test_an_unreadable_folder_that_is_excluded_does_not_fail_create(
+    source, repo, locked
+):
+    # Arrange
+    plan = plan_create([str(source)], repo, excludes=[locked.name])
+    # Act
+    result = apply_create(plan, repo)
+    # Assert
+    assert result.coverage[0]["folders_unreadable"] == 0
+
+
 # --- what others read: a count and a position, no folder name -----------------
 
 
@@ -153,6 +203,45 @@ def test_a_missing_folder_is_recorded_as_failed_create(source, repo, tmp_path):
     # Assert
     create = read_status(status)["stages"]["create"]
     assert (create["ok"], create["coverage"][0]["folders_absent"]) == (False, 1)
+
+
+def test_the_error_says_which_command_shows_the_names(source, repo):
+    # Arrange
+    lost = source / "user1"
+    # Act
+    error = _create_without(source, repo, lost)
+    # Assert
+    assert "snapshot count --name-folders" in str(error)
+
+
+def test_name_folders_names_the_missing_folder(source, repo):
+    # Arrange
+    _create_without(source, repo, source / "user1")
+    # Act
+    report = coverage_report(
+        repo, "latest", [str(source)], compare_live=True, name_folders=True
+    )
+    # Assert
+    assert report["paths"][0]["live"]["folders"]["absent"] == ["user1"]
+
+
+# --- cost ---------------------------------------------------------------------
+
+
+def test_create_lists_the_snapshot_once(source, repo, tmp_path):
+    # Arrange -- a wrapper writes down each call and runs the real restic
+    calls = tmp_path / "calls.txt"
+    wrapper = tmp_path / "restic-logged"
+    wrapper.write_text(
+        f'#!/bin/sh\necho "$*" >> {calls}\nexec {restic_binary()} "$@"\n'
+    )
+    wrapper.chmod(0o755)
+    plan = plan_create([str(source)], repo)
+    # Act
+    with environ(SCITEX_STORAGE_RESTIC=str(wrapper)):
+        apply_create(plan, repo)
+    # Assert
+    assert sum(" ls " in line for line in calls.read_text().splitlines()) == 1
 
 
 # --- what must not fail -------------------------------------------------------

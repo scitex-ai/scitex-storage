@@ -38,6 +38,9 @@ MOUNTINFO = "/proc/self/mountinfo"
 #: Most entries a walk records as evidence that a source is stacked.
 STACKED_EXAMPLES = 3
 
+#: The source among ``SourceCount.denied``; no child folder can have this name.
+SOURCE_ITSELF = "."
+
 
 def _unescape_mountinfo(text: str) -> str:
     """mountinfo escapes space, tab, newline and backslash as ``\\ooo``."""
@@ -166,6 +169,14 @@ class SourceCount:
     #: Files under each direct child folder, by name. None: the folder is
     #: out of scope (a mount point, or excluded by the user).
     folders: dict[str, int | None] = field(default_factory=dict)
+    #: Direct child folders with something inside that this user may not read,
+    #: so their count is too small. ``SOURCE_ITSELF`` stands for the source.
+    denied: list[str] = field(default_factory=list)
+
+    def deny(self, folder: str | None) -> None:
+        name = folder or SOURCE_ITSELF
+        if name not in self.denied:
+            self.denied.append(name)
 
 
 def _is_folder(entry: os.DirEntry) -> bool:
@@ -187,7 +198,8 @@ def walk_source(
     Mount points below ``source`` (from mountinfo) and paths matching the user
     ``excludes`` are not entered. Symlinks are never followed. Records whether
     the source is stacked (see the module docstring), and the files under each
-    direct child folder.
+    direct child folder. A folder that may not be read is listed in ``denied``:
+    its files are not known, which is not the same as having none.
     """
     source = source.rstrip("/") or "/"
     below = mounts_below(source, mountpoints() if points is None else points)
@@ -199,8 +211,10 @@ def walk_source(
         current, folder = stack.pop()
         try:
             entries = list(os.scandir(current))
-        except OSError:
+        except OSError as exc:
             out.unreadable += 1
+            if isinstance(exc, PermissionError):
+                out.deny(folder)
             continue
         for entry in entries:
             path = entry.path
@@ -210,8 +224,10 @@ def walk_source(
                 continue
             try:
                 st = entry.stat(follow_symlinks=False)
-            except OSError:
+            except OSError as exc:
                 out.unreadable += 1
+                if isinstance(exc, PermissionError):
+                    out.deny(folder)
                 continue
             if st.st_dev != root_dev:
                 out.stacked = True

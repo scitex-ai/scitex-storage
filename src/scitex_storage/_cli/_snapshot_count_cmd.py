@@ -13,6 +13,7 @@ from __future__ import annotations
 import click
 
 from .._snapshot import DEFAULT_COVERAGE_TOLERANCE, SnapshotError, coverage_report
+from .._snapshot._coverage import FINDING_TEXT
 from ._compat import spec_command_kwargs
 from ._snapshot_base import (
     EXIT_SNAPSHOT_COVERAGE,
@@ -39,6 +40,9 @@ def _row_line(row: dict) -> str:
                 f"{live['live_bytes_before']} B"
             )
         line += " -- ok" if live["ok"] else f" -- SHORT: {', '.join(live['problems'])}"
+        for kind, names in live.get("folders", {}).items():
+            # repr: a name may hold a line break or bytes that are not UTF-8
+            line += "".join(f"\n  {FINDING_TEXT[kind]}: {name!r}" for name in names)
     return line
 
 
@@ -62,6 +66,11 @@ def _row_line(row: dict) -> str:
             ),
             (
                 "{prog} snapshot --repo R --password-file PW count "
+                "--name-folders /opt/scitex/data/users",
+                "which folders a failed create could not find",
+            ),
+            (
+                "{prog} snapshot --repo R --password-file PW count "
                 "--snapshot 1a2b3c4d --compare-live /opt/scitex/data/users",
                 "compare one snapshot with the live tree",
             ),
@@ -74,6 +83,12 @@ def _row_line(row: dict) -> str:
     "--compare-live",
     is_flag=True,
     help="Also count the live tree and judge the snapshot against it.",
+)
+@click.option(
+    "--name-folders",
+    is_flag=True,
+    help="Also print the names of the direct child folders that are missing, "
+    "without their files or not readable. Implies --compare-live.",
 )
 @click.option(
     "--exclude",
@@ -95,6 +110,7 @@ def count_cmd(
     paths,
     snapshot,
     compare_live,
+    name_folders,
     excludes,
     coverage_tolerance,
     local_json,
@@ -105,7 +121,8 @@ def count_cmd(
             c.repo,
             snapshot,
             paths,
-            compare_live=compare_live,
+            compare_live=compare_live or name_folders,
+            name_folders=name_folders,
             excludes=excludes,
             tolerance=coverage_tolerance,
         )

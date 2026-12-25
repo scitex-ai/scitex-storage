@@ -28,7 +28,7 @@ from typing import Sequence
 
 from ._restic import Repo, SnapshotError
 from ._sample import stream_nodes
-from ._scope import SourceCount, walk_source
+from ._scope import SOURCE_ITSELF, SourceCount, walk_source
 
 #: Default tolerated shortfall, as a fraction of the live count.
 DEFAULT_COVERAGE_TOLERANCE = 0.005
@@ -39,6 +39,16 @@ MIN_BYTE_SLACK = 64 << 20
 
 #: Most positions of missing folders that a verdict spells out.
 MAX_POSITIONS = 5
+
+#: What is wrong with a direct child folder, for people.
+FINDING_TEXT = {
+    "absent": "not in snapshot",
+    "without_files": "without their files",
+    "unreadable": "not readable, files unknown",
+}
+
+#: Where the names are: only on the terminal of whoever runs it there.
+NAMES_HINT = "names: run `snapshot count --name-folders` there"
 
 
 class CoverageError(SnapshotError):
@@ -126,38 +136,48 @@ def _positions(names: Sequence[str], after: SourceCount) -> str:
     return f"(no. {', '.join(map(str, at))}{more} by name)"
 
 
-def _judge_folders(
-    snap: PathCount, before: SourceCount, after: SourceCount
-) -> tuple[dict, list[str]]:
-    """(counts, problems) for the direct child folders of one source.
+def _in_scope(before: SourceCount, after: SourceCount) -> dict[str, int]:
+    """Files per direct child folder that the snapshot must hold, in byte order.
 
-    Only a folder in scope both before and after the run is held to the
-    snapshot: one that was created, removed or mounted over meanwhile may be
-    absent from it.
+    Only a folder in scope both before and after the run: one that was created,
+    removed or mounted over meanwhile may be absent from the snapshot.
     """
-    wanted = {}
+    out = {}
     for name in sorted(after.folders, key=os.fsencode):
         files = (before.folders.get(name), after.folders[name])
         if None not in files:
-            wanted[name] = min(files)
+            out[name] = min(files)
+    return out
+
+
+def folder_findings(
+    snap: PathCount, before: SourceCount, after: SourceCount
+) -> dict[str, list[str]]:
+    """Names of the direct child folders the snapshot is not proven to hold."""
+    wanted = _in_scope(before, after)
     stored = {name: snap.folders.get(_listed_name(name)) for name in wanted}
-    absent = [name for name in wanted if stored[name] is None]
-    hollow = [name for name in wanted if wanted[name] and stored[name] == 0]
-    problems = []
-    if absent:
-        problems.append(
-            f"{len(absent)} folder(s) not in snapshot {_positions(absent, after)}"
-        )
-    if hollow:
-        problems.append(
-            f"{len(hollow)} folder(s) without their files {_positions(hollow, after)}"
-        )
-    facts = {
-        "folders_checked": len(wanted),
-        "folders_absent": len(absent),
-        "folders_without_files": len(hollow),
+    denied = {*before.denied, *after.denied}
+    return {
+        "absent": [n for n in wanted if stored[n] is None],
+        "without_files": [n for n in wanted if wanted[n] and stored[n] == 0],
+        "unreadable": [n for n in wanted if n in denied],
     }
-    return facts, problems
+
+
+def _judge_folders(
+    snap: PathCount, before: SourceCount, after: SourceCount
+) -> tuple[dict, list[str]]:
+    """(counts, problems) for the direct child folders of one source, no names."""
+    findings = folder_findings(snap, before, after)
+    problems = [
+        f"{len(names)} folder(s) {FINDING_TEXT[kind]} {_positions(names, after)}"
+        for kind, names in findings.items()
+        if names
+    ]
+    if problems:
+        problems.append(NAMES_HINT)
+    facts = {f"folders_{kind}": len(names) for kind, names in findings.items()}
+    return {"folders_checked": len(_in_scope(before, after)), **facts}, problems
 
 
 def judge(
@@ -182,6 +202,8 @@ def judge(
     problems = []
     if not snap.present:
         problems.append("source not in snapshot")
+    if SOURCE_ITSELF in (*before.denied, *after.denied):
+        problems.append("source not readable, files unknown")
     if expected_files and snap.files == 0:
         problems.append("no files in snapshot")
     if snap.present:
@@ -212,6 +234,7 @@ def coverage_report(
     paths: Sequence[str] = (),
     *,
     compare_live: bool = False,
+    name_folders: bool = False,
     excludes: Sequence[str] = (),
     tolerance: float = DEFAULT_COVERAGE_TOLERANCE,
 ) -> dict:
@@ -220,6 +243,8 @@ def coverage_report(
     Read-only on both sides: ``restic --no-lock ls`` and a stat-only walk.
     ``ok`` is False when a path is absent from the snapshot, or (with
     ``compare_live``) when the snapshot is short of the live tree.
+    ``name_folders`` adds the names behind the folder counts (``live.folders``);
+    the status file never holds them.
     """
     snap, counts = snapshot_counts(repo, snapshot, paths)
     rows = []
@@ -231,6 +256,8 @@ def coverage_report(
             if os.path.isdir(path):
                 live = walk_source(path, excludes=excludes)
                 row["live"] = judge(path, count, live, live, tolerance)
+                if name_folders:
+                    row["live"]["folders"] = folder_findings(count, live, live)
             else:
                 row["live"] = {"ok": False, "problems": ["not a live directory"]}
             row["ok"] = row["ok"] and row["live"]["ok"]
