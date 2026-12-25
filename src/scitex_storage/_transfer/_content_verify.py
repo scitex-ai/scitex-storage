@@ -57,6 +57,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat
 from dataclasses import dataclass, field
 
 from ._verify import COULD_NOT_LOOK, MISMATCH, VERIFIED, TransferVerdict
@@ -149,6 +150,9 @@ def digest_file(path: str, *, cancelled=None) -> str:
         raise DigestCancelled("Content verification cancelled")
     if os.path.islink(path):
         return digest_link(os.readlink(path))
+    if not stat.S_ISREG(os.lstat(path).st_mode):
+        # Opening a named pipe waits for a writer that may never come.
+        raise OSError(f"not a regular file: {path}")
     with open(path, "rb") as fh:
         return digest_stream(fh, cancelled=cancelled)
 
@@ -234,13 +238,11 @@ def digest_file_unit(path: str, *, cancelled=None) -> ContentManifest:
     an empty manifest. Opening a FIFO would block, and following a symlink
     would hash a different object than the one that moves.
     """
-    import stat as _stat
-
     try:
         info = os.lstat(path)
     except OSError:
         return ContentManifest(root_missing=True)
-    if not _stat.S_ISREG(info.st_mode):
+    if not stat.S_ISREG(info.st_mode):
         return ContentManifest(root_missing=True)
     name = os.path.basename(path.rstrip(os.sep))
     try:

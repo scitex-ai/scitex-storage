@@ -40,6 +40,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   not mounted) and names it as deferred. The record was dropped, and the data could not be restored.
 - *`sweep-restorable`* counts only entries it works on towards its limit of 32. Entries that had to
   wait used the limit up, and expired ones behind them were never deleted.
+- *A named pipe in a tree* counts as unreadable, here and on the storage host, so `move`, `archive` and
+  the other verbs that compare content refuse the tree. They waited for ever.
 
 ### Changed
 
