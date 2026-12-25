@@ -43,6 +43,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - *A named pipe in a tree* counts as unreadable, here and on the storage host, so `move`, `archive` and
   the other verbs that compare content refuse the tree. They waited for ever.
 - *Listing a snapshot* goes on when restic writes many warnings. Both programs waited for each other.
+- *`placement validate`* and the rule for old containers fail when Docker is installed and does not
+  answer. This was reported as "no containers", so no database looked at risk.
 
 ### Changed
 
