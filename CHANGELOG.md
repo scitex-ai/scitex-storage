@@ -36,6 +36,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   inside it was archived first. The run stopped half-way there, without a conflict in the preview.
 - *`worktree reclaim`* no longer runs `git worktree prune`. It removed the git state of worktrees on a
   disk that was not mounted.
+- *`sweep-restorable`* keeps the record of staged data whose staging folder is not there (a disk that is
+  not mounted) and names it as deferred. The record was dropped, and the data could not be restored.
 
 ### Changed
 

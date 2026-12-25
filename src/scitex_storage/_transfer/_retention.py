@@ -373,7 +373,16 @@ def _sweep(
         try:
             staged, _ = _contained_record(entry)
             if not staged.exists() and not staged.is_symlink():
-                report.pruned.append(str(staged))
+                if staged.parent.is_dir():
+                    report.pruned.append(str(staged))
+                    continue
+                # The staging folder is gone too: its disk may be away. The
+                # record is what restores the data once it is back.
+                report.retained.append(str(staged))
+                report.deferred[str(staged)] = (
+                    "Staging folder not found; is its disk mounted?"
+                )
+                kept.append(entry)
                 continue
             policy = entry.get("deletion_policy")
             target = entry.get("verification_target")
