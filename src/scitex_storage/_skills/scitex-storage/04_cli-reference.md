@@ -70,7 +70,7 @@ refused it (or `--check-notify` found a broken rail).
 - `--check-notify` validates rails without sending (email: the profile
   resolves, the password decrypts, the dry run passes; SMTP login is not
   attempted; cards: import only, because probing would send a DM).
-- Example (scitex-nas-03): `alarm --path /volume1 --warn-free-gib 100
+- Example: `alarm --path /volume1 --warn-free-gib 100
   --crit-free-gib 30 --notify email`. Timer units:
   `examples/systemd/`.
 

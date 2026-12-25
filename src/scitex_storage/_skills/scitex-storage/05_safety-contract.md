@@ -31,8 +31,8 @@ tags: [scitex-storage-safety-contract]
    destination free-space preflight before a byte moves.
 5. Manifests live at `~/.scitex/scitex-storage/runtime/archive-manifests`
    (per-machine local); refusals are written into the manifest (auditable).
-6. Destinations are host aliases (`scitex-nas-01/02/03`; retired `nas*`
-   aliases still accepted with rewrite notice) for the archive CLI. The GUI
+6. Destinations are host aliases from the package's own list
+   (`DESTINATIONS`; retired aliases still accepted with rewrite notice) for the archive CLI. The GUI
    maps logical hot/warm/cool/cold tiers through `_logical_tiers.py`; never infer
    an archive host’s speed tier from its number.
 7. Backup (`apply_archive(remove_source=False)`, `backup` CLI verb) copies

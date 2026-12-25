@@ -52,7 +52,7 @@ from pathlib import Path
 import scitex_storage as st
 
 source = Path("/path/to/completed-experiment")
-plan = st.plan_archive(source, "scitex-nas-01")
+plan = st.plan_archive(source, "ARCHIVE_HOST")
 ```
 
 ## Apply a reviewed plan
