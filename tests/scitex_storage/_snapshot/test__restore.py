@@ -215,3 +215,35 @@ def test_restore_keeps_xattrs_by_default(xattr_file, source, repo, tmp_path):
     target = restore(repo, tmp_path / "restored")
     # Assert
     assert "user.stx_test" in os.listxattr(target / str(xattr_file).lstrip("/"))
+
+
+def _scratch_with_a_linked_folder(tmp_path):
+    """A test's scratch folder that holds a restored link to *kept*."""
+    kept = tmp_path / "kept"
+    kept.mkdir()
+    kept.chmod(0o755)
+    scratch = tmp_path / "scratch"
+    (scratch / "locked").mkdir(parents=True)
+    (scratch / SCRATCH_MARKER).write_text("mine", encoding="utf-8")
+    (scratch / "link").symlink_to(kept, target_is_directory=True)
+    (scratch / "locked").chmod(0o500)
+    return scratch, kept
+
+
+def test_remove_scratch_leaves_the_mode_of_a_linked_folder(tmp_path):
+    # Arrange
+    scratch, kept = _scratch_with_a_linked_folder(tmp_path)
+    # Act
+    remove_scratch(scratch, "mine")
+    # Assert
+    assert kept.stat().st_mode & 0o777 == 0o755
+
+
+def test_remove_scratch_removes_a_scratch_that_holds_a_link(tmp_path):
+    # Arrange
+    scratch, _ = _scratch_with_a_linked_folder(tmp_path)
+    # Act
+    remove_scratch(scratch, "mine")
+    # Assert
+    assert not scratch.exists()
+
