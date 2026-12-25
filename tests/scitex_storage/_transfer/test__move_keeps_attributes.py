@@ -30,13 +30,18 @@ def test_move_keeps_two_names_of_one_file(source, tmp_path):
     assert (target / "a").samefile(target / "b")
 
 
-def test_move_keeps_an_extended_attribute(source, tmp_path):
-    # Arrange
+@pytest.fixture
+def marked(source):
     try:
         os.setxattr(source / "a", "user.owner", b"lab 3")
     except OSError:
         pytest.skip("this file system holds no user attributes")
+    return source
+
+
+def test_move_keeps_an_extended_attribute(marked, tmp_path):
+    # Arrange
     # Act
-    target = _move(source, tmp_path)
+    target = _move(marked, tmp_path)
     # Assert
     assert os.getxattr(target / "a", "user.owner") == b"lab 3"
