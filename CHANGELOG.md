@@ -13,7 +13,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   holds anything the source does not hold with the same content, nothing is sent. A second archive
   of the same path replaced the first one before. The default place now has the machine name and
   the UTC time in it (`~/scitex-storage-archive/<machine>/<time>/<path>`); `restore` still finds
-  archives at the old place.
+  archives at the old place. Each run of `backup` therefore makes a full copy; for regular backups
+  use `snapshot`. `archive` and `backup` print the place before they start, with the command that
+  goes on there after an interruption (`--remote-path <place>`).
 - *`archive`, `backup` and `retire`* refuse when the remote place is the source itself or lies inside
   it (the command runs on the storage host, or the host mounts the folder). The copy was compared with itself and
   called verified, and `retire` then deleted the only data.

@@ -32,7 +32,7 @@ from .._transfer._archive_transport import (
     resolve_destination,
 )
 from .._transfer._same_place import SamePlaceError
-from ._archive_cmd import _remote_path_option, _require_rsync
+from ._archive_cmd import _remote_path_option, _require_rsync, _say_where_it_goes
 from .._report import archive_plan_to_json_dict, format_archive_report
 from ._compat import spec_command_kwargs
 
@@ -46,6 +46,7 @@ from ._compat import spec_command_kwargs
             "default), verifies the copy with an independent read-back, "
             "writes a manifest marked retained_source, and stops. The "
             "source is never removed by this verb. "
+            "Each run makes a full copy; for regular backups use `snapshot`. "
             "Defaults to a dry-run (--dry-run is accepted explicitly too).",
         ),
         examples=(
@@ -145,6 +146,8 @@ def backup_cmd(
     plan = plan_archive(source, destination, remote_path=remote_path)
     manifest = None
     if do_apply:
+        if not as_json:
+            _say_where_it_goes("backup", plan, exclude_patterns)
         try:
             manifest = apply_archive(
                 plan,

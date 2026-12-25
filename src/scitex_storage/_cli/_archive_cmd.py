@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 from pathlib import Path
 
 import click
@@ -50,6 +51,24 @@ def _remote_path_option(ctx, param, value):
         except ValueError as exc:
             raise click.BadParameter(str(exc), ctx=ctx, param=param) from exc
     return value
+
+
+def _say_where_it_goes(verb: str, plan, exclude_patterns: tuple[str, ...]) -> None:
+    """Name the place before the copy starts, and how to go on there.
+
+    The default place carries the time of the run, so a second run without
+    ``--remote-path`` starts a new copy beside an interrupted one.
+    """
+    command = ["scitex-storage", verb, str(plan.source), "--to", plan.destination]
+    command += ["--remote-path", plan.remote_path]
+    for pattern in exclude_patterns:
+        command += ["--exclude", pattern]
+    click.echo(
+        f"Copying to {plan.destination}:{plan.remote_path}\n"
+        f"If this run is interrupted, go on there with:\n"
+        f"  {shlex.join([*command, '--yes'])}",
+        err=True,
+    )
 
 
 def _require_rsync() -> None:
@@ -230,6 +249,8 @@ def archive_cmd(
     plan = plan_archive(source, destination, remote_path=remote_path)
     manifest = None
     if do_apply:
+        if not as_json:
+            _say_where_it_goes("archive", plan, exclude_patterns)
         try:
             manifest = apply_archive(
                 plan,
