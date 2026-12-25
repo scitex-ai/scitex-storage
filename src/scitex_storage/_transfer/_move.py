@@ -387,7 +387,7 @@ def _apply(plan, stopped):
             save("copying")
 
         _run_process_group(
-            [binary, "-a", "--checksum", "--", source_arg, str(payload)],
+            [binary, "-aHAX", "--checksum", "--", source_arg, str(payload)],
             stopped,
             started,
         )

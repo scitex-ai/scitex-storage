@@ -49,6 +49,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   the status file. The status of the last good run stayed.
 - *Saving a file in the browser* keeps its permissions. The file became readable for its owner only,
   and a script lost its executable bit.
+- *`move`* carries hard links, extended attributes and ACLs to the new place. They were lost without a
+  word. A target that cannot hold them stops the move, and the original stays.
 
 ### Changed
 
