@@ -67,8 +67,9 @@ a basename at any depth.
 
 ## Removal and audit
 
-`git -C <main> worktree remove <path>` (never `--force`), then `git worktree
-prune`. Branches are untouched.
+`git -C <main> worktree remove <path>` (never `--force`). `git worktree
+prune` is not run: it would also drop the git state of worktrees on a disk that
+is away. Branches are untouched.
 
 Each run writes `~/.scitex/scitex-storage/runtime/worktree-reclaim-logs/<UTC>-<id>/`:
 

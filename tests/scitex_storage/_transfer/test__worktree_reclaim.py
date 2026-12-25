@@ -437,6 +437,23 @@ def test_worktrees_with_one_folder_name_keep_all_rescued_files(repo, proc, tmp_p
     }
 
 
+def test_a_worktree_on_a_disk_that_is_away_keeps_its_git_state(repo, proc, tmp_path):
+    # Arrange -- a commit that only the detached HEAD of that worktree names
+    disk, away = tmp_path / "usb", tmp_path / "usb-away"
+    disk.mkdir()
+    _git(repo, "worktree", "add", "--detach", str(disk / "wt"))
+    (disk / "wt" / "work.txt").write_text("work")
+    _git(disk / "wt", "add", ".")
+    _git(disk / "wt", "commit", "-m", "only here")
+    _add(repo, "agent-a")
+    disk.rename(away)
+    # Act
+    _apply(_plan(repo, proc, tmp_path), proc, tmp_path)
+    away.rename(disk)
+    # Assert
+    assert _git(disk / "wt", "log", "-1", "--format=%s") == "only here"
+
+
 def test_ignored_files_not_rescued_are_reported(repo, proc, tmp_path):
     # Arrange
     wt = _add(repo, "agent-a")

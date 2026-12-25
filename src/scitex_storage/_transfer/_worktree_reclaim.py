@@ -413,8 +413,6 @@ def apply_worktree_reclaim(
         result = _act(planned, plan, ctx, log, run_dir)
         counts[result["result"]] += 1
         results.append(result)
-    for main in mains:
-        git(main, "worktree", "prune", check=False)
     run.update(finished_at=_now(), df_after=_df(mains), counts=counts, records=str(log))
     run["freed_bytes"] = sum(
         a["free"] - b["free"]

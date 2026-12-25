@@ -34,6 +34,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   through a link, and puts the old target back when the check after the change fails.
 - *`relocate`* gives a dropped folder a place of its own in the archive (`<run>~2/...`) when junk from
   inside it was archived first. The run stopped half-way there, without a conflict in the preview.
+- *`worktree reclaim`* no longer runs `git worktree prune`. It removed the git state of worktrees on a
+  disk that was not mounted.
 
 ### Changed
 
