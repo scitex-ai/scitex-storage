@@ -63,6 +63,7 @@ from __future__ import annotations
 
 import os
 import posixpath
+import re
 import shutil
 import time
 from pathlib import Path
@@ -139,6 +140,23 @@ class ArchivePlaceTakenError(FileExistsError):
     """
 
 
+def _unfinished_copy_of(entry: str, ours: dict) -> str | None:
+    """The source entry that ``entry`` is a half-written rsync copy of, if any.
+
+    rsync writes ``name`` as ``.name.XXXXXX`` beside its target (a name that
+    starts with a dot gets no second one) and leaves that file when it is
+    killed hard. A name alone proves nothing, so this only words a refusal.
+    """
+    folder, name = posixpath.split(entry)
+    match = re.fullmatch(r"(\..+)\.[A-Za-z0-9]{6}", name)
+    if match is None:
+        return None
+    for original in (match[1][1:], match[1]):
+        if posixpath.join(folder, original) in ours:
+            return posixpath.join(folder, original)
+    return None
+
+
 def _refuse_taken_place(plan: ArchivePlan, baseline, exclude, runner) -> None:
     """Refuse a remote place that holds anything the source does not hold.
 
@@ -165,6 +183,18 @@ def _refuse_taken_place(plan: ArchivePlan, baseline, exclude, runner) -> None:
         )
     ours = (baseline or _source_manifest(plan, exclude)).digests
     other = sorted(k for k, v in present.digests.items() if ours.get(k) != v)
+    unfinished = {k: _unfinished_copy_of(k, ours) for k in other if k not in ours}
+    if other and all(unfinished.get(k) for k in other):
+        left = "\n".join(
+            f"  {plan.remote_path.rstrip('/')}/{k}  (of {unfinished[k]})" for k in other
+        )
+        raise ArchivePlaceTakenError(
+            f"refusing to archive to {where}: it holds what looks like an "
+            f"unfinished copy, left when an earlier run was killed:\n{left}\n"
+            f"Nothing was sent or deleted. If you did not put it there yourself, "
+            f"remove it by hand on {plan.destination} and run the same command "
+            f"again; it goes on with the files that are complete."
+        )
     if other:
         raise ArchivePlaceTakenError(
             f"refusing to archive to {where}: it already holds {len(other)} "

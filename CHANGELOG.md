@@ -15,7 +15,9 @@ versions follow [Semantic Versioning](https://semver.org/).
   the UTC time in it (`~/scitex-storage-archive/<machine>/<time>/<path>`); `restore` still finds
   archives at the old place. Each run of `backup` therefore makes a full copy; for regular backups
   use `snapshot`. `archive` and `backup` print the place before they start, with the command that
-  goes on there after an interruption (`--remote-path <place>`).
+  goes on there after an interruption (`--remote-path <place>`). A half-written file that a killed
+  rsync left there (`.name.XXXXXX`) is named in the refusal, to be removed by hand; it is never
+  removed or skipped by its name.
 - *`archive`, `backup` and `retire`* refuse when the remote place is the source itself or lies inside
   it (the command runs on the storage host, or the host mounts the folder). The copy was compared with itself and
   called verified, and `retire` then deleted the only data.

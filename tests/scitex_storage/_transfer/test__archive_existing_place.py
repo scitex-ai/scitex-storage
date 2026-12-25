@@ -116,3 +116,75 @@ def test_restore_finds_an_archive_of_the_old_layout(tmp_path, nas):
     apply_restore(plan_restore(source))
     # Assert
     assert (source / "data.csv").read_text() == "old layout"
+
+
+LEFTOVER = ".b.csv.VX1JHC"  # the name a killed rsync leaves for ``b.csv``
+
+
+@pytest.fixture
+def killed(tmp_path, nas):
+    """A source, and a place where rsync was killed while it wrote ``b.csv``."""
+    source = tmp_path / "exp"
+    _write(source / "sub/a.csv", "a")
+    _write(source / "sub/b.csv", "bbbb")
+    _write(nas / "kept/exp/sub/a.csv", "a")
+    _write(nas / "kept/exp/sub" / LEFTOVER, "bb")
+    return source
+
+
+def _go_on(source):
+    return apply_archive(plan_archive(source, DESTINATION, remote_path="~/kept/exp"))
+
+
+@pytest.mark.requires_fd
+def test_refusal_names_the_unfinished_copy_of_a_killed_run(killed):
+    # Arrange
+    named = r"unfinished copy(.|\n)*~/kept/exp/sub/\.b\.csv\.VX1JHC  \(of sub/b\.csv\)"
+    # Act
+    # Assert
+    with pytest.raises(FileExistsError, match=named):
+        _go_on(killed)
+
+
+@pytest.mark.requires_fd
+def test_refused_run_leaves_the_unfinished_copy_alone(killed, nas):
+    # Arrange
+    # Act
+    try:
+        _go_on(killed)
+    except FileExistsError:
+        pass
+    # Assert
+    assert (nas / "kept/exp/sub" / LEFTOVER).read_text() == "bb"
+
+
+@pytest.mark.requires_fd
+def test_archive_goes_on_once_the_unfinished_copy_is_removed(killed, nas):
+    # Arrange
+    (nas / "kept/exp/sub" / LEFTOVER).unlink()
+    # Act
+    manifest = _go_on(killed)
+    # Assert
+    assert manifest.verified == "verified"
+
+
+@pytest.mark.requires_fd
+def test_unfinished_copy_of_a_dot_file_is_named_too(tmp_path, nas):
+    # Arrange
+    source = tmp_path / "exp"
+    _write(source / ".env", "full")
+    _write(nas / "kept/exp/.env.luyh9R", "fu")
+    # Act
+    # Assert
+    with pytest.raises(FileExistsError, match=r"unfinished copy(.|\n)*\(of \.env\)"):
+        _go_on(source)
+
+
+@pytest.mark.requires_fd
+def test_other_data_beside_an_unfinished_copy_is_not_called_unfinished(killed, nas):
+    # Arrange
+    _write(nas / "kept/exp/other.csv", "other")
+    # Act
+    # Assert
+    with pytest.raises(FileExistsError, match="already holds 2 entries"):
+        _go_on(killed)
