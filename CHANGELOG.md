@@ -17,6 +17,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 - *`archive`, `backup` and `retire`* refuse when the remote place is the source itself (the command
   runs on the storage host, or the host mounts the folder). The copy was compared with itself and
   called verified, and `retire` then deleted the only data.
+- *`restore --delete-remote`* compares the restored data with the content recorded in the manifest
+  before the remote copy goes. A damaged local file with the same size and time was kept, and the
+  good copy deleted. An archive without recorded content is restored but never deleted.
 
 ### Changed
 

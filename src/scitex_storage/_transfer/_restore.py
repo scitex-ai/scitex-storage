@@ -115,6 +115,8 @@ def apply_restore(
     ``delete_remote`` included. A missing baseline or a different digest
     raises :class:`RestoreNotVerifiedError`. It is off by default so existing
     callers that restore into a non-empty directory keep merge semantics.
+    ``delete_remote=True`` always includes it: rsync's exit code says nothing
+    about a local file it skipped, and the remote copy may be the only good one.
 
     A manifest whose ``source_kind`` is ``"file"`` restores the single entry
     ``remote_path/<name>`` to the original file path.
@@ -148,7 +150,7 @@ def apply_restore(
             f"--- stdout ---\n{result.stdout}\n--- stderr ---\n{result.stderr}"
         )
 
-    if verify_content:
+    if verify_content or delete_remote:
         transfer_stage("verification")
         if not manifest.content_digest:
             raise RestoreNotVerifiedError(

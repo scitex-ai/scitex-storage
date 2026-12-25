@@ -275,7 +275,8 @@ def archive_cmd(
 @click.option(
     "--delete-remote",
     is_flag=True,
-    help="Remove the remote copy after a verified restore.",
+    help="Remove the remote copy, but only when the restored data has the "
+    "content the manifest records.",
 )
 @click.option(
     "--dry-run",
@@ -313,7 +314,10 @@ def restore_cmd(
         except (FileExistsError, ValueError, RestoreNotVerifiedError) as exc:
             raise click.ClickException(str(exc)) from exc
     elif do_apply:
-        restored_path = apply_restore(plan, delete_remote=delete_remote)
+        try:
+            restored_path = apply_restore(plan, delete_remote=delete_remote)
+        except RestoreNotVerifiedError as exc:
+            raise click.ClickException(str(exc)) from exc
     if as_json:
         payload = restore_plan_to_json_dict(
             plan, applied=do_apply, restored_path=restored_path
