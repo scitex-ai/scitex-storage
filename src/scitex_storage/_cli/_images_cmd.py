@@ -30,8 +30,9 @@ def images_group() -> None:
         description=(
             "Scans DIRECTORY (non-recursive) for files matching --pattern "
             "and plans removal of everything past the newest --keep, "
-            "EXCEPT any file a symlink directly in DIRECTORY currently "
-            "resolves to — those survive regardless of --keep. With "
+            "EXCEPT any file a symlink currently resolves to that stands in "
+            "DIRECTORY, in a folder above it, or in a direct subfolder of it "
+            "or of its parent — those survive regardless of --keep. With "
             "--apply, a second guard also skips (loudly, never raises) any "
             "candidate a running process still has open. Defaults to a "
             "dry-run: prints the plan and reclaimable bytes without "

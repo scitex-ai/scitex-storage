@@ -23,6 +23,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 - *`worktree reclaim`* gives every worktree its own folder for rescued files (name plus a mark made
   from its full path), and a rescued file is never written over another one. The files of two
   worktrees with the same folder name shared one place, and one set was lost.
+- *`images prune`* (also run by `maintain`) keeps a build that a link in any folder above it, or in a
+  neighbouring folder, points to. Only links inside the pruned folder counted before, so the image
+  behind `containers/<name>.sif` could be deleted.
 
 ### Changed
 
