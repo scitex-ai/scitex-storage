@@ -20,14 +20,19 @@ import json
 import click
 
 from .._transfer._audit import refused_transfer
-from .._transfer._archive import apply_archive, plan_archive
+from .._transfer._archive import (
+    ArchivePlaceTakenError,
+    apply_archive,
+    plan_archive,
+)
 from .._transfer._archive_transport import (
     DESTINATIONS,
     RETIRED_DESTINATIONS,
     probe_transport,
     resolve_destination,
 )
-from ._archive_cmd import _remote_path_option, _require_rsync
+from .._transfer._same_place import SamePlaceError
+from ._archive_cmd import _remote_path_option, _require_rsync, _say_where_it_goes
 from .._report import archive_plan_to_json_dict, format_archive_report
 from ._compat import spec_command_kwargs
 
@@ -41,6 +46,7 @@ from ._compat import spec_command_kwargs
             "default), verifies the copy with an independent read-back, "
             "writes a manifest marked retained_source, and stops. The "
             "source is never removed by this verb. "
+            "Each run makes a full copy; for regular backups use `snapshot`. "
             "Defaults to a dry-run (--dry-run is accepted explicitly too).",
         ),
         examples=(
@@ -64,8 +70,8 @@ from ._compat import spec_command_kwargs
     "--remote-path",
     default=None,
     callback=_remote_path_option,
-    help="Remote path starting with / or ~/. Default: mirror SOURCE's "
-    "absolute path under ~/scitex-storage-archive.",
+    help="Remote path starting with / or ~/. Default: SOURCE's absolute "
+    "path under ~/scitex-storage-archive/<machine>/<UTC time>.",
 )
 @click.option(
     "--exclude",
@@ -138,17 +144,20 @@ def backup_cmd(
                 err=True,
             )
     plan = plan_archive(source, destination, remote_path=remote_path)
-    manifest = (
-        apply_archive(
-            plan,
-            checksum=checksum,
-            exclude=exclude_patterns,
-            verify_content_too=verify_content_too,
-            remove_source=False,
-        )
-        if do_apply
-        else None
-    )
+    manifest = None
+    if do_apply:
+        if not as_json:
+            _say_where_it_goes("backup", plan, exclude_patterns)
+        try:
+            manifest = apply_archive(
+                plan,
+                checksum=checksum,
+                exclude=exclude_patterns,
+                verify_content_too=verify_content_too,
+                remove_source=False,
+            )
+        except (ArchivePlaceTakenError, SamePlaceError) as exc:
+            raise click.ClickException(str(exc)) from exc
     if as_json:
         payload = archive_plan_to_json_dict(plan, applied=do_apply, manifest=manifest)
         if notice:

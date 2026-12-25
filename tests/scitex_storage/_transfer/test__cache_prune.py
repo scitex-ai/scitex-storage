@@ -60,6 +60,9 @@ def own_caches(tmp_path):
 def uv_cache(own_caches):
     """A real uv cache with one unreferenced archive of 2 MiB."""
     cache = own_caches / "uv"
+    # uv 0.14 and later touch only a folder that is marked as a cache.
+    cache.mkdir()
+    (cache / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55\n")
     subprocess.run(["uv", "cache", "prune", "-q"], check=True)
     orphan = cache / "archive-v0" / "nobody-refers-to-me"
     orphan.mkdir(parents=True)

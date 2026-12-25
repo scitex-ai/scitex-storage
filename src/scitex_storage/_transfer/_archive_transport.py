@@ -15,11 +15,15 @@ Nothing here is new; it is the same code, in the place its callers share.
 
 from __future__ import annotations
 
+import hashlib
+import os
 import shlex
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
+from socket import gethostname
 
 from .._measure._scan import MissingSystemDependencyError
 
@@ -243,16 +247,39 @@ def _manifest_dir() -> Path:
     return Path("~/.scitex/scitex-storage/runtime/archive-manifests").expanduser()
 
 
-def _default_remote_path(source: Path, remote_root: str = DEFAULT_REMOTE_ROOT) -> str:
-    """Mirror ``source``'s absolute path under ``remote_root``, flattened."""
+def _default_remote_path(
+    source: Path, remote_root: str = DEFAULT_REMOTE_ROOT, *, now: float | None = None
+) -> str:
+    """``<root>/<this machine>/<UTC time>/<absolute path of source>``.
+
+    Machine and time keep two archives of one path apart. They stand BEFORE
+    the path, so an archive of a folder never lies inside an archive of its
+    parent. Older archives lie at ``<root>/<absolute path>``; ``restore``
+    reads the place from the manifest and finds both.
+    """
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now))
     flattened = str(source).lstrip("/")
-    return f"{remote_root.rstrip('/')}/{flattened}"
+    return f"{remote_root.rstrip('/')}/{gethostname()}/{stamp}/{flattened}"
+
+
+def _plain_manifest_path(source: Path) -> Path:
+    """The name every version has used: ``/`` becomes ``--``."""
+    flattened = str(source).lstrip("/").replace("/", "--")
+    return _manifest_dir() / f"{flattened}.json"
 
 
 def _manifest_path(source: Path) -> Path:
-    """Deterministic manifest filename for ``source`` (so restore can find it)."""
-    flattened = str(source).lstrip("/").replace("/", "--")
-    return _manifest_dir() / f"{flattened}.json"
+    """Deterministic manifest filename for ``source`` (so restore can find it).
+
+    ``a--b`` and ``a/b`` flatten to one name. A path in which a dash touches
+    another dash or a ``/`` therefore carries a mark made from the whole path.
+    """
+    plain = _plain_manifest_path(source)
+    inner = str(source).lstrip("/")
+    if not any(pair in inner for pair in ("--", "-/", "/-")):
+        return plain
+    mark = hashlib.sha256(os.fsencode(str(source))).hexdigest()[:12]
+    return plain.with_name(f"{plain.stem}.{mark}.json")
 
 
 #: Suffix for the manifest REPLICA written next to the archived tree on the

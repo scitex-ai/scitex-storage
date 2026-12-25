@@ -12,6 +12,7 @@ import json
 import os
 import stat
 from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 from scitex_io import load
@@ -33,6 +34,7 @@ from scitex_storage._transfer._archive import (
     plan_restore,
 )
 from scitex_storage._measure._scan import MissingSystemDependencyError
+from scitex_storage._transfer._restore import restored_digest
 from scitex_storage._transfer._sweep import InsufficientSpaceError
 from scitex_storage._transfer._verify import local_tally
 
@@ -445,7 +447,7 @@ def test_plan_archive_default_remote_path_mirrors_source(tmp_path, sandbox_home)
     # Act
     plan = plan_archive(source, "nas")
     # Assert
-    assert plan.remote_path == f"~/scitex-storage-archive{source}"
+    assert plan.remote_path.endswith(f"Z{source}")
 
 
 @pytest.mark.requires_fd
@@ -759,7 +761,7 @@ def test_apply_archive_creates_the_remote_parent_directory_first(
     # Act
     apply_archive(plan, runner=runner)
     # Assert
-    assert "mkdir -p" in runner.calls[0][-1]
+    assert "mkdir -p" in runner.calls[1][-1]
 
 
 @pytest.mark.requires_fd
@@ -983,7 +985,7 @@ def test_plan_restore_returns_a_restoreplan_instance(tmp_path, sandbox_home):
 # --- apply_restore -------------------------------------------------------------
 
 
-def _restore_plan(source, destination="nas", remote_path="~/archive/x"):
+def _restore_plan(source, destination="nas", remote_path="~/archive/x", digest=""):
     manifest = ArchiveManifest(
         source=str(source),
         destination=destination,
@@ -992,8 +994,24 @@ def _restore_plan(source, destination="nas", remote_path="~/archive/x"):
         file_count=1,
         checksummed=True,
         archived_at=0.0,
+        content_digest=digest,
     )
     return RestorePlan(manifest=manifest, manifest_path=source.parent / "unused.json")
+
+
+class _PullRunner(_FakeRunner):
+    """The pull writes one file; every call is recorded and succeeds."""
+
+    def __call__(self, cmd, **kwargs):
+        if str(cmd[0]).endswith("rsync"):
+            _touch(Path(cmd[-1]) / "a.bin")
+        return super().__call__(cmd, **kwargs)
+
+
+def _pulled_digest(tmp_path):
+    """Content digest of what :class:`_PullRunner` writes."""
+    _touch(tmp_path / "same" / "a.bin")
+    return restored_digest(tmp_path / "same", is_file=False)
 
 
 def test_apply_restore_returns_the_source_path_on_success(tmp_path):
@@ -1044,8 +1062,8 @@ def test_apply_restore_without_delete_remote_makes_only_one_call(tmp_path):
 def test_apply_restore_with_delete_remote_makes_a_second_call(tmp_path):
     # Arrange
     source = tmp_path / "source"
-    plan = _restore_plan(source)
-    runner = _FakeRunner(returncode=0)
+    plan = _restore_plan(source, digest=_pulled_digest(tmp_path))
+    runner = _PullRunner(returncode=0)
     # Act
     apply_restore(plan, delete_remote=True, runner=runner)
     # Assert
@@ -1055,8 +1073,10 @@ def test_apply_restore_with_delete_remote_makes_a_second_call(tmp_path):
 def test_apply_restore_delete_remote_command_targets_the_remote_path(tmp_path):
     # Arrange
     source = tmp_path / "source"
-    plan = _restore_plan(source, remote_path="~/archive/needle")
-    runner = _FakeRunner(returncode=0)
+    plan = _restore_plan(
+        source, remote_path="~/archive/needle", digest=_pulled_digest(tmp_path)
+    )
+    runner = _PullRunner(returncode=0)
     # Act
     apply_restore(plan, delete_remote=True, runner=runner)
     # Assert
@@ -1069,8 +1089,10 @@ def test_apply_restore_delete_remote_command_leaves_the_leading_tilde_unquoted(
     # Arrange -- same regression class as the archive-side mkdir: a naive
     # shlex.quote(whole_path) would wrap "~" and break tilde-expansion.
     source = tmp_path / "source"
-    plan = _restore_plan(source, remote_path="~/archive/needle")
-    runner = _FakeRunner(returncode=0)
+    plan = _restore_plan(
+        source, remote_path="~/archive/needle", digest=_pulled_digest(tmp_path)
+    )
+    runner = _PullRunner(returncode=0)
     # Act
     apply_restore(plan, delete_remote=True, runner=runner)
     # Assert
@@ -1080,7 +1102,7 @@ def test_apply_restore_delete_remote_command_leaves_the_leading_tilde_unquoted(
 def test_apply_restore_raises_if_remote_delete_fails(tmp_path):
     # Arrange
     source = tmp_path / "source"
-    plan = _restore_plan(source)
+    plan = _restore_plan(source, digest=_pulled_digest(tmp_path))
 
     class _TwoStageRunner:
         def __init__(self):
@@ -1088,6 +1110,8 @@ def test_apply_restore_raises_if_remote_delete_fails(tmp_path):
 
         def __call__(self, cmd, **kwargs):
             self.n += 1
+            if self.n == 1:
+                _touch(Path(cmd[-1]) / "a.bin")
             # First call (sync_dir pull) succeeds; second (exec_remote rm) fails.
             return _FakeCompletedProcess(0 if self.n == 1 else 1, "", "rm failed")
 
@@ -1100,11 +1124,11 @@ def test_apply_restore_raises_if_remote_delete_fails(tmp_path):
 def test_apply_restore_refuses_to_delete_an_unsafe_remote_path(tmp_path):
     # Arrange
     source = tmp_path / "source"
-    plan = _restore_plan(source, remote_path="/")
+    plan = _restore_plan(source, remote_path="/", digest=_pulled_digest(tmp_path))
     # Act
     # Assert
     with pytest.raises(ValueError):
-        apply_restore(plan, delete_remote=True, runner=_FakeRunner(returncode=0))
+        apply_restore(plan, delete_remote=True, runner=_PullRunner(returncode=0))
 
 
 # =============================================================================

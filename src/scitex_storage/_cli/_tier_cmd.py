@@ -132,7 +132,8 @@ def _run_text(log: dict) -> list[str]:
 @click.option(
     "--remote-root",
     default=None,
-    help="Remote root; each unit mirrors its absolute path under it. "
+    help="Remote root; each unit goes to its absolute path under "
+    "<root>/<machine>/<UTC time>. "
     "Default: ~/scitex-storage-archive.",
 )
 @click.option(

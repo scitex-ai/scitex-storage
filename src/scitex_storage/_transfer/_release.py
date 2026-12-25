@@ -388,7 +388,10 @@ def _flip(plan: ReleaseSwapPlan, audit: dict) -> None:
     relative = plan.current_target is not None and not os.path.isabs(
         plan.current_target
     )
-    value = os.path.relpath(target, link.parent) if relative else str(target)
+    # The folder of the link may itself be reached through a link: the system
+    # reads a relative target from where the folder really is.
+    folder = link.parent.resolve()
+    value = os.path.relpath(target, folder) if relative else str(target)
     if plan.previous_link and plan.current_target is not None:
         _replace_symlink(Path(plan.previous_link), plan.current_target)
         audit["previous_link"] = plan.previous_link
@@ -397,8 +400,14 @@ def _flip(plan: ReleaseSwapPlan, audit: dict) -> None:
     after = link.resolve()
     audit["link_target_after"] = os.readlink(link)
     if after != target:
+        if plan.current_target is None:
+            link.unlink()
+        else:
+            _replace_symlink(link, plan.current_target)
+        sync_directory(link.parent)
         raise ReleaseRefusedError(
-            f"after the flip {link} resolves to {after}, not {target}"
+            f"after the flip {link} resolved to {after}, not {target}; "
+            f"the link was put back"
         )
     audit.update(status="swapped", finished_at=_now())
 

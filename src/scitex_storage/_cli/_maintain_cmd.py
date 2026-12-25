@@ -163,8 +163,14 @@ def placement_group() -> None:
 @click.option("--json", "as_json", is_flag=True, help="Emit JSON.")
 def placement_validate_cmd(scratch, no_sizes, as_json) -> None:
     from .._maintain import check_placement
+    from .._maintain._containers import DockerUnavailableError
 
-    report = check_placement(scratch=scratch, measure_sizes=not no_sizes)
+    try:
+        report = check_placement(scratch=scratch, measure_sizes=not no_sizes)
+    except DockerUnavailableError as exc:
+        raise click.ClickException(
+            f"databases at risk cannot be checked: {exc}"
+        ) from exc
     if as_json:
         click.echo(json.dumps(report, indent=2))
     else:

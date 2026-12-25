@@ -161,11 +161,16 @@ def inventory(worktree: Path, entries, patterns, skip=()) -> IgnoredInventory:
 
 
 def rescue(worktree: Path, rel_paths, destination: Path) -> list[str]:
-    """Copy ``rel_paths`` under ``destination`` and compare; symlinks stay symlinks."""
+    """Copy ``rel_paths`` under ``destination`` and compare; symlinks stay symlinks.
+
+    An existing target is refused: it is somebody else's rescued file.
+    """
     copied: list[str] = []
     for rel in rel_paths:
         source = worktree / rel
         target = destination / rel
+        if os.path.lexists(target):
+            raise FileExistsError(f"refusing to write over {target}")
         target.parent.mkdir(parents=True, exist_ok=True)
         if source.is_symlink():
             os.symlink(os.readlink(source), target)

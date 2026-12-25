@@ -146,17 +146,18 @@ Read-only: lists directories already swept (a sibling `<name>.tar` exists).
 
 ```bash
 scitex-storage archive SOURCE --to HOST [--remote-path PATH] [--exclude PATTERN ...] [--checksum/--no-checksum] [--yes|-y] [--dry-run] [--json]
-scitex-storage restore SOURCE [--delete-remote] [--yes|-y] [--dry-run] [--json]
+scitex-storage restore SOURCE [--delete-remote] [--overwrite] [--yes|-y] [--dry-run] [--json]
 ```
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `SOURCE` | (required) | Directory to archive / the original path to restore to |
 | `--to` | (required, `archive` only) | One of the [fixed host names](#remote-hosts) |
-| `--remote-path` | mirrors `SOURCE` under `~/scitex-storage-archive` | Explicit remote path override |
+| `--remote-path` | `~/scitex-storage-archive/<machine>/<UTC time>/<path of SOURCE>` | Explicit remote path override. A place that holds other data is refused |
 | `--exclude PATTERN` | — | Glob to exclude from the sync (repeatable) |
 | `--checksum` / `--no-checksum` | on | Let rsync compare every byte during the copy. The SHA-256 check of both sides after the copy always runs for `archive` |
-| `--delete-remote` | off | `restore` only: remove the remote copy after a verified pull |
+| `--delete-remote` | off | `restore` only: remove the remote copy, once the restored data has the content the manifest records |
+| `--overwrite` | off | `restore` only: restore over data at the original path. Refused without it |
 | `--yes`, `-y` | off | Actually sync/pull + mutate. Canonical mutating-verb flag (`archive`/`restore` are in the ecosystem's hardcoded mutating-verb list, unlike `images prune`/`sweep`'s `--apply`) |
 | `--dry-run` | — | Explicit spelling of the default (no side effects either way) |
 | `--json` | off | Emit machine-readable JSON instead of the text report |
@@ -185,7 +186,7 @@ scitex-storage sweep-restorable --verify-remote [--max-seconds S] [--yes]
 |---|---|---|
 | `ROOT` | (required) | Directory on the hot volume to tier from |
 | `--to` | (required) | Colder host; same fixed list as `archive --to` |
-| `--remote-root` | `~/scitex-storage-archive` | Each unit mirrors its absolute path under it |
+| `--remote-root` | `~/scitex-storage-archive` | Each unit goes to its absolute path under `<root>/<machine>/<UTC time>` |
 | `--cold-after-days` | 90 | Cold when every file's atime AND mtime is older than this |
 | `--min-size` | `100M` | Smallest unit worth moving (binary units: `500M`, `1.5G`, `2TiB`) |
 | `--exclude PATTERN` | — | rsync-style pattern relative to `ROOT` that never moves (repeatable) |

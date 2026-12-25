@@ -63,6 +63,7 @@ from __future__ import annotations
 
 import os
 import posixpath
+import re
 import shutil
 import time
 from pathlib import Path
@@ -87,6 +88,7 @@ from ._archive_records import (
     _unit_digest,
 )
 from ._archive_records import iter_manifests as iter_manifests
+from ._archive_records import keep_earlier_record
 from ._archive_records import remote_tree_digest as remote_tree_digest
 from ._archive_transport import (
     _UNSAFE_REMOTE_PATHS,
@@ -110,6 +112,7 @@ from ._remote_digest import REMOTE_DIGEST_CMD, parse_remote_manifest
 from ._restore import RestorePlan as RestorePlan
 from ._restore import apply_restore as apply_restore
 from ._restore import plan_restore as plan_restore
+from ._same_place import refuse_same_place
 from ._sweep import InsufficientSpaceError, check_space
 from ._verify import (
     REMOTE_TALLY_CMD,
@@ -127,6 +130,78 @@ class ArchiveNotVerifiedError(RuntimeError):
     failure mid-push. Both leave the source intact; only one means the data
     already reached the destination.
     """
+
+
+class ArchivePlaceTakenError(FileExistsError):
+    """The remote place already holds data this archive would replace.
+
+    Raised before a byte is sent: neither the source nor the data at the
+    place was touched.
+    """
+
+
+def _unfinished_copy_of(entry: str, ours: dict) -> str | None:
+    """The source entry that ``entry`` is a half-written rsync copy of, if any.
+
+    rsync writes ``name`` as ``.name.XXXXXX`` beside its target (a name that
+    starts with a dot gets no second one) and leaves that file when it is
+    killed hard. A name alone proves nothing, so this only words a refusal.
+    """
+    folder, name = posixpath.split(entry)
+    match = re.fullmatch(r"(\..+)\.[A-Za-z0-9]{6}", name)
+    if match is None:
+        return None
+    for original in (match[1][1:], match[1]):
+        if posixpath.join(folder, original) in ours:
+            return posixpath.join(folder, original)
+    return None
+
+
+def _refuse_taken_place(plan: ArchivePlan, baseline, exclude, runner) -> None:
+    """Refuse a remote place that holds anything the source does not hold.
+
+    Entries identical to the source are what an interrupted run leaves
+    behind; sending over them again loses nothing. An answer that cannot be
+    read refuses as well.
+    """
+    place = _quote_remote_path(plan.remote_path)
+    probe = exec_remote(
+        plan.destination,
+        f"if [ -e {place} ] || [ -L {place} ]; then "
+        f"{REMOTE_DIGEST_CMD.format(path=place)}; fi",
+        runner=runner,
+    )
+    if probe.success and not probe.stdout.strip():
+        return
+    present = parse_remote_manifest(probe.stdout, probe_succeeded=probe.success)
+    where = f"{plan.destination}:{plan.remote_path}"
+    if not present.usable or present.unreadable:
+        raise RuntimeError(
+            f"refusing to archive to {where}: could not read what is already "
+            f"there (exit {probe.returncode}) {probe.stderr.strip()} -- source "
+            f"left untouched."
+        )
+    ours = (baseline or _source_manifest(plan, exclude)).digests
+    other = sorted(k for k, v in present.digests.items() if ours.get(k) != v)
+    unfinished = {k: _unfinished_copy_of(k, ours) for k in other if k not in ours}
+    if other and all(unfinished.get(k) for k in other):
+        left = "\n".join(
+            f"  {plan.remote_path.rstrip('/')}/{k}  (of {unfinished[k]})" for k in other
+        )
+        raise ArchivePlaceTakenError(
+            f"refusing to archive to {where}: it holds what looks like an "
+            f"unfinished copy, left when an earlier run was killed:\n{left}\n"
+            f"Nothing was sent or deleted. If you did not put it there yourself, "
+            f"remove it by hand on {plan.destination} and run the same command "
+            f"again; it goes on with the files that are complete."
+        )
+    if other:
+        raise ArchivePlaceTakenError(
+            f"refusing to archive to {where}: it already holds {len(other)} "
+            f"entries that the source does not hold with the same content, for "
+            f"example {other[0]!r} -- nothing was sent and the source is "
+            f"untouched. Choose another place with --remote-path."
+        )
 
 
 def plan_archive(
@@ -254,11 +329,13 @@ def apply_archive(
             verification_evidence="Source cannot be fully hashed; left intact.",
             source_kind=plan.source_kind,
         )
+        keep_earlier_record(plan.manifest_path, plan.remote_path)
         atomic_json(plan.manifest_path, refusal.to_dict())
         raise ArchiveNotVerifiedError(refusal.verification_evidence)
     source_identity = plan.source.stat().st_dev, plan.source.stat().st_ino
     if runner is None:
         _rsync_binary()
+    _refuse_taken_place(plan, baseline, exclude, runner)
     remote_parent = posixpath.dirname(plan.remote_path)
     # A file is pushed INTO remote_path, so that directory itself must exist;
     # a directory's contents are pushed to remote_path, which rsync creates.
@@ -306,6 +383,24 @@ def apply_archive(
     # otherwise healthy destination should not block a migration that
     # will still be verified before anything is deleted. It is recorded
     # in the manifest so the gap is visible rather than silent.
+
+    made = exec_remote(
+        plan.destination,
+        f"mkdir -p -- {_quote_remote_path(plan.remote_path)}",
+        runner=runner,
+    )
+    if not made.success:
+        raise RuntimeError(
+            f"failed to create {plan.destination}:{plan.remote_path} "
+            f"(exit {made.returncode}) -- source left untouched. {made.stderr}"
+        )
+    refuse_same_place(
+        plan.destination,
+        plan.remote_path,
+        plan.source.parent if is_file else plan.source,
+        whole_tree=not is_file,
+        runner=runner,
+    )
 
     transfer_stage("rsync")
     extra_opts: tuple[str, ...] = ("--checksum",) if checksum else ()
@@ -412,6 +507,7 @@ def apply_archive(
     )
     transfer_stage("manifest")
     plan.manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    keep_earlier_record(plan.manifest_path, plan.remote_path)
     atomic_json(plan.manifest_path, manifest.to_dict())
 
     if verdict.may_remove_source:

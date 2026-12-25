@@ -67,6 +67,8 @@ class PurgePlan:
     holders: list[str] = field(default_factory=list)
     mounts: list[str] = field(default_factory=list)
     refusals: list[str] = field(default_factory=list)
+    #: What the caller typed to confirm; checked again when the plan is applied.
+    confirm: str = ""
 
     @property
     def ready(self) -> bool:
@@ -109,6 +111,32 @@ def _mount_point_of(path: Path) -> Path:
     return current
 
 
+def _path_in_filesystem(path: Path, dev_id: str, proc: Path) -> str:
+    """``path`` as its own file system names it, from that file system's root.
+
+    The mount that holds ``path`` may itself show only a subfolder of the file
+    system; the fourth field of its line says which.
+    """
+    best: tuple[int, str, str] | None = None
+    try:
+        lines = (proc / "self" / "mountinfo").read_text().splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        parts = line.split()
+        if len(parts) < 5 or parts[2] != dev_id:
+            continue
+        root, point = _unescape_mount(parts[3]), _unescape_mount(parts[4])
+        # A later line at the same place covers the earlier one.
+        if _within(str(path), point) and (best is None or len(point) >= best[0]):
+            best = (len(point), root, point)
+    if best is None:
+        root, point = "/", str(_mount_point_of(path))
+    else:
+        _, root, point = best
+    return os.path.normpath(os.path.join(root, os.path.relpath(path, point)))
+
+
 def _find_mounts(path: Path, proc: Path) -> tuple[list[str], int]:
     """Mounts at/under ``path`` or bind-mounted from inside it, in any readable ns."""
     target = str(path)
@@ -116,8 +144,7 @@ def _find_mounts(path: Path, proc: Path) -> tuple[list[str], int]:
     dev_id = f"{os.major(device)}:{os.minor(device)}"
     # Path of `path` relative to the root of its own filesystem, which is how
     # mountinfo's 4th field names the source of a bind mount.
-    fs_root = _mount_point_of(path)
-    inner = "/" + str(path.relative_to(fs_root)) if path != fs_root else "/"
+    inner = _path_in_filesystem(path, dev_id, proc)
     try:
         own_ns = os.readlink(proc / "self" / "ns" / "mnt")
     except OSError:
@@ -308,7 +335,9 @@ def plan_purge(
     """Inspect ``path`` (a directory tree or a regular file) and list every
     reason it must not be deleted. Read-only."""
     given = Path(path)
-    plan = PurgePlan(path=str(given), reason=reason, with_sidecars=with_sidecars)
+    plan = PurgePlan(
+        path=str(given), reason=reason, with_sidecars=with_sidecars, confirm=confirm
+    )
     if not given.is_absolute():
         plan.refusals.append(f"path must be absolute: {given}")
         return plan
@@ -432,7 +461,7 @@ def apply_purge(plan: PurgePlan, *, proc: Path = Path("/proc")) -> dict:
     fresh = plan_purge(
         plan.path,
         reason=plan.reason,
-        confirm=plan.path,
+        confirm=plan.confirm,
         proc=proc,
         with_sidecars=plan.with_sidecars,
     )

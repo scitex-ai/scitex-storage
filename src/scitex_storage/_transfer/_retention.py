@@ -362,9 +362,10 @@ def _sweep(
     deadline=None,
 ):
     kept = []
-    consumed = 0
+    consumed = worked = 0
     for index, entry in enumerate(entries):
-        if index >= max_items or stopped():
+        # Entries that must wait cost nothing and do not use the limit up.
+        if worked >= max_items or stopped():
             kept.extend(entries[index:])
             report.retained.extend(
                 str(row.get("staged_path", "")) for row in entries[index:]
@@ -373,7 +374,16 @@ def _sweep(
         try:
             staged, _ = _contained_record(entry)
             if not staged.exists() and not staged.is_symlink():
-                report.pruned.append(str(staged))
+                if staged.parent.is_dir():
+                    report.pruned.append(str(staged))
+                    continue
+                # The staging folder is gone too: its disk may be away. The
+                # record is what restores the data once it is back.
+                report.retained.append(str(staged))
+                report.deferred[str(staged)] = (
+                    "Staging folder not found; is its disk mounted?"
+                )
+                kept.append(entry)
                 continue
             policy = entry.get("deletion_policy")
             target = entry.get("verification_target")
@@ -397,6 +407,7 @@ def _sweep(
                 )
             else:
                 consumed += work_cost
+                worked += 1
                 expected = (entry["content_digest"], entry["size_bytes"])
                 if (
                     _bounded_snapshot(
@@ -499,7 +510,14 @@ def _target_matches(entry, max_entries, stopped, verifier, deadline):
     ):
         return False
     receipt_path = Path(target.get("manifest_path", ""))
-    if not receipt_path.is_absolute() or receipt_path.is_symlink():
+    if not receipt_path.is_absolute():
+        return False
+    from ._archive_records import record_of_staged
+
+    # A later archive of the same path keeps this one's record beside its own.
+    receipt_path = record_of_staged(receipt_path, entry["staged_path"])
+    target = {**target, "manifest_path": str(receipt_path)}
+    if receipt_path.is_symlink():
         return False
     try:
         if receipt_path.stat().st_size > 65536:

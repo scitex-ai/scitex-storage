@@ -365,7 +365,9 @@ def plan_tier(
                 file_count=node.count,
                 newest_touch=node.newest,
                 age_days=(moment - node.newest) / DAY_SECONDS,
-                remote_path=_default_remote_path(Path(node.path), plan.remote_root),
+                remote_path=_default_remote_path(
+                    Path(node.path), plan.remote_root, now=moment
+                ),
             )
         )
         projected -= node.size

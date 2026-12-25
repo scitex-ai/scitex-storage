@@ -268,8 +268,28 @@ def plan_relocate(
     )
     vt = _VTree(root_p, skip)
 
+    taken: set[str] = set()  # places in the archive already given away
+    above: set[str] = set()  # and every folder above such a place
+
+    def archive_place(p: str) -> str:
+        """``RUN/p``, or ``RUN~2/p`` ... when that place is taken by now.
+
+        Junk inside a folder that is dropped later has created the folder in
+        the archive; the drop needs a place of its own.
+        """
+        number = 1
+        while True:
+            top = run_id if number == 1 else f"{run_id}~{number}"
+            dst = f"{top}/{p}"
+            parents = {str(q) for q in PurePosixPath(dst).parents} - {".", top}
+            if dst not in taken | above and not parents & taken:
+                taken.add(dst)
+                above.update(parents)
+                return dst
+            number += 1
+
     def archive(p: str, reason: str) -> None:
-        out.ops.append(Op("archive", p, f"{run_id}/{p}", reason))
+        out.ops.append(Op("archive", p, archive_place(p), reason))
         vt.remove(p)
 
     # 1. junk, anywhere
@@ -365,7 +385,7 @@ def plan_fingerprint(plan: RelocatePlan) -> str:
             # The run id is fresh on every request; archive destinations embed
             # it, so it is stripped or no preview could ever match its apply.
             "ops": [
-                {**asdict(o), "dst": o.dst.removeprefix(f"{plan.run_id}/")}
+                {**asdict(o), "dst": o.dst.removeprefix(plan.run_id)}
                 if o.kind == "archive"
                 else asdict(o)
                 for o in plan.ops

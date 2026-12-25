@@ -10,7 +10,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -66,10 +65,14 @@ def _plan(tree, proc, *, reason=REASON, confirm=None):
     )
 
 
-def _spawn(proc: Path, cwd: Path, code: str = "import time; time.sleep(30)"):
-    child = subprocess.Popen([sys.executable, "-c", code], cwd=cwd)
+def _spawn(proc: Path, cwd: Path, setup: str = ""):
+    """A process that has done ``setup`` and now waits."""
+    code = f"import time\n{setup}\nprint('ready', flush=True)\ntime.sleep(30)"
+    child = subprocess.Popen(
+        [sys.executable, "-c", code], cwd=cwd, stdout=subprocess.PIPE
+    )
     (proc / str(child.pid)).symlink_to(f"/proc/{child.pid}")
-    time.sleep(0.3)
+    child.stdout.readline()
     return child
 
 
@@ -190,7 +193,7 @@ def test_plan_refuses_a_process_whose_cwd_is_inside(tree, proc, home, holder_in_
 
 def test_plan_refuses_a_process_holding_an_open_file(tree, proc, home):
     # Arrange
-    code = f"f = open({str(tree / 'a.bin')!r}); import time; time.sleep(30)"
+    code = f"f = open({str(tree / 'a.bin')!r})"
     child = _spawn(proc, tree.parent, code)
     # Act
     try:
@@ -205,7 +208,8 @@ def test_plan_refuses_a_process_holding_an_open_file(tree, proc, home):
 def test_plan_refuses_a_bind_mount_sourced_inside(tree, proc, home):
     # Arrange: another mount namespace bind-mounts tree/sub at /data.
     device = os.lstat(tree).st_dev
-    inner = "/" + str(tree.relative_to(_purge._mount_point_of(tree)))
+    number = f"{os.major(device)}:{os.minor(device)}"
+    inner = _purge._path_in_filesystem(tree, number, proc)
     other = proc / "4242"
     (other / "ns").mkdir(parents=True)
     (other / "ns" / "mnt").symlink_to("mnt:[4026599999]")
@@ -243,6 +247,15 @@ def test_plan_counts_internal_hard_links_as_freed(tree, proc, home):
     plan = _plan(tree, proc)
     # Assert
     assert plan.expected_bytes_freed == plan.allocated_bytes
+
+
+def test_apply_refuses_a_plan_with_another_confirmed_path(tree, proc, home):
+    # Arrange
+    plan = _plan(tree, proc, confirm=str(tree.parent))
+    # Act
+    # Assert
+    with pytest.raises(_purge.PurgeRefusedError, match="--confirm"):
+        _purge.apply_purge(plan, proc=proc)
 
 
 def test_apply_deletes_the_tree(tree, proc, home):

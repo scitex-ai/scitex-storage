@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import json
+import shlex
+from pathlib import Path
 
 import click
 
@@ -17,6 +19,7 @@ from .._report import (
 )
 from .._transfer._archive import (
     DESTINATIONS,
+    ArchivePlaceTakenError,
     _rsync_binary,
     apply_archive,
     apply_restore,
@@ -30,7 +33,12 @@ from .._transfer._archive_transport import (
     resolve_destination,
 )
 from .._transfer._audit import refused_transfer
-from .._transfer._restore import RestoreNotVerifiedError
+from .._transfer._restore import (
+    LocalDataInTheWayError,
+    RestoreNotVerifiedError,
+    is_occupied,
+)
+from .._transfer._same_place import SamePlaceError
 from .._transfer._tier import pointer_path_for, read_pointer, restore_tiered
 from ._compat import spec_command_kwargs
 
@@ -43,6 +51,24 @@ def _remote_path_option(ctx, param, value):
         except ValueError as exc:
             raise click.BadParameter(str(exc), ctx=ctx, param=param) from exc
     return value
+
+
+def _say_where_it_goes(verb: str, plan, exclude_patterns: tuple[str, ...]) -> None:
+    """Name the place before the copy starts, and how to go on there.
+
+    The default place carries the time of the run, so a second run without
+    ``--remote-path`` starts a new copy beside an interrupted one.
+    """
+    command = ["scitex-storage", verb, str(plan.source), "--to", plan.destination]
+    command += ["--remote-path", plan.remote_path]
+    for pattern in exclude_patterns:
+        command += ["--exclude", pattern]
+    click.echo(
+        f"Copying to {plan.destination}:{plan.remote_path}\n"
+        f"If this run is interrupted, go on there with:\n"
+        f"  {shlex.join([*command, '--yes'])}",
+        err=True,
+    )
 
 
 def _require_rsync() -> None:
@@ -107,8 +133,8 @@ def _require_rsync() -> None:
     "--remote-path",
     default=None,
     callback=_remote_path_option,
-    help="Remote path starting with / or ~/. Default: mirror SOURCE's "
-    "absolute path under ~/scitex-storage-archive.",
+    help="Remote path starting with / or ~/. Default: SOURCE's absolute "
+    "path under ~/scitex-storage-archive/<machine>/<UTC time>.",
 )
 @click.option(
     "--exclude",
@@ -221,17 +247,20 @@ def archive_cmd(
                 err=True,
             )
     plan = plan_archive(source, destination, remote_path=remote_path)
-    manifest = (
-        apply_archive(
-            plan,
-            checksum=checksum,
-            exclude=exclude_patterns,
-            verify_content_too=verify_content_too,
-            retire_source=retire_source,
-        )
-        if do_apply
-        else None
-    )
+    manifest = None
+    if do_apply:
+        if not as_json:
+            _say_where_it_goes("archive", plan, exclude_patterns)
+        try:
+            manifest = apply_archive(
+                plan,
+                checksum=checksum,
+                exclude=exclude_patterns,
+                verify_content_too=verify_content_too,
+                retire_source=retire_source,
+            )
+        except (ArchivePlaceTakenError, SamePlaceError) as exc:
+            raise click.ClickException(str(exc)) from exc
     if as_json:
         payload = archive_plan_to_json_dict(plan, applied=do_apply, manifest=manifest)
         if notice:
@@ -254,7 +283,8 @@ def archive_cmd(
         description=(
             "Reads the manifest `archive` wrote for SOURCE and pulls the "
             "data back via scitex-ssh's sync_dir. The remote copy is kept "
-            "by default -- pass --delete-remote to remove it after a "
+            "by default, and data at the original path is never replaced "
+            "without --overwrite. Pass --delete-remote to remove it after a "
             "verified restore. Defaults to a dry-run (--dry-run is "
             "accepted explicitly too).",
         ),
@@ -272,7 +302,14 @@ def archive_cmd(
 @click.option(
     "--delete-remote",
     is_flag=True,
-    help="Remove the remote copy after a verified restore.",
+    help="Remove the remote copy, but only when the restored data has the "
+    "content the manifest records.",
+)
+@click.option(
+    "--overwrite",
+    is_flag=True,
+    help="Restore over data that is at the original path. Without this flag "
+    "such a restore is refused.",
 )
 @click.option(
     "--dry-run",
@@ -290,6 +327,7 @@ def archive_cmd(
 def restore_cmd(
     source: str,
     delete_remote: bool,
+    overwrite: bool,
     dry_run: bool,
     confirmed: bool,
     as_json: bool,
@@ -304,17 +342,28 @@ def restore_cmd(
     # refuses to write over anything now occupying the original path.
     pointer = read_pointer(source)
     restored_path = None
+    original = Path(plan.manifest.source)
+    refusal = None
+    if not do_apply and is_occupied(original) and not overwrite:
+        refusal = f"{original} holds data; --yes is refused without --overwrite"
     if do_apply and pointer is not None:
         try:
             restored_path = restore_tiered(source, delete_remote=delete_remote)
         except (FileExistsError, ValueError, RestoreNotVerifiedError) as exc:
             raise click.ClickException(str(exc)) from exc
     elif do_apply:
-        restored_path = apply_restore(plan, delete_remote=delete_remote)
+        try:
+            restored_path = apply_restore(
+                plan, delete_remote=delete_remote, overwrite=overwrite
+            )
+        except (LocalDataInTheWayError, RestoreNotVerifiedError) as exc:
+            raise click.ClickException(str(exc)) from exc
     if as_json:
         payload = restore_plan_to_json_dict(
             plan, applied=do_apply, restored_path=restored_path
         )
+        if refusal:
+            payload["would_refuse"] = refusal
         if pointer is not None:
             payload["tier_pointer"] = str(pointer_path_for(plan.manifest.source))
             payload["tier_pointer_removed"] = restored_path is not None
@@ -323,6 +372,8 @@ def restore_cmd(
         click.echo(
             format_restore_report(plan, applied=do_apply, restored_path=restored_path)
         )
+        if refusal:
+            click.echo(f"  WOULD REFUSE: {refusal}")
         if pointer is not None:
             click.echo(
                 f"  tier pointer {pointer_path_for(plan.manifest.source)}: "

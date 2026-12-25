@@ -7,6 +7,59 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- *`archive`, `backup` and `tier`* never write over data that is already at the remote place: when it
+  holds anything the source does not hold with the same content, nothing is sent. A second archive
+  of the same path replaced the first one before. The default place now has the machine name and
+  the UTC time in it (`~/scitex-storage-archive/<machine>/<time>/<path>`); `restore` still finds
+  archives at the old place. Each run of `backup` therefore makes a full copy; for regular backups
+  use `snapshot`. `archive` and `backup` print the place before they start, with the command that
+  goes on there after an interruption (`--remote-path <place>`). A half-written file that a killed
+  rsync left there (`.name.XXXXXX`) is named in the refusal, to be removed by hand; it is never
+  removed or skipped by its name.
+- *`archive`, `backup` and `retire`* refuse when the remote place is the source itself or lies inside
+  it (the command runs on the storage host, or the host mounts the folder). The copy was compared with itself and
+  called verified, and `retire` then deleted the only data.
+- *`restore --delete-remote`* compares the restored data with the content recorded in the manifest
+  before the remote copy goes. A damaged local file with the same size and time was kept, and the
+  good copy deleted. An archive without recorded content is restored but never deleted.
+- *`restore`* refuses when there is data at the original path. The archive replaced newer files
+  without a word before. *`restore --overwrite`* restores over them, compared by content.
+- *`worktree reclaim`* gives every worktree its own folder for rescued files (name plus a mark made
+  from its full path), and a rescued file is never written over another one. The files of two
+  worktrees with the same folder name shared one place, and one set was lost.
+- *`images prune`* (also run by `maintain`) keeps a build that a link in any folder above it, or in a
+  neighbouring folder, points to. Only links inside the pruned folder counted before, so the image
+  behind `containers/<name>.sif` could be deleted.
+- *`purge --yes`* refuses when `--confirm` does not repeat the path. The plan is made again before the
+  deletion, and the second plan had lost this refusal.
+- *`release swap`* writes a relative link that is right when the folder of the link is itself reached
+  through a link, and puts the old target back when the check after the change fails.
+- *`relocate`* gives a dropped folder a place of its own in the archive (`<run>~2/...`) when junk from
+  inside it was archived first. The run stopped half-way there, without a conflict in the preview.
+- *`worktree reclaim`* no longer runs `git worktree prune`. It removed the git state of worktrees on a
+  disk that was not mounted.
+- *`sweep-restorable`* keeps the record of staged data whose staging folder is not there (a disk that is
+  not mounted) and names it as deferred. The record was dropped, and the data could not be restored.
+- *`sweep-restorable`* counts only entries it works on towards its limit of 32. Entries that had to
+  wait used the limit up, and expired ones behind them were never deleted.
+- *A named pipe in a tree* counts as unreadable, here and on the storage host, so `move`, `archive` and
+  the other verbs that compare content refuse the tree. They waited for ever.
+- *Listing a snapshot* goes on when restic writes many warnings. Both programs waited for each other.
+- *`placement validate`* and the rule for old containers fail when Docker is installed and does not
+  answer. This was reported as "no containers", so no database looked at risk.
+- *A snapshot verb that runs into its time limit* (create, copy, verify, prune) records a failure in
+  the status file. The status of the last good run stayed.
+- *Saving a file in the browser* keeps its permissions. The file became readable for its owner only,
+  and a script lost its executable bit.
+- *`move`* carries hard links, extended attributes and ACLs to the new place. They were lost without a
+  word. A target that cannot hold them (NFS, exFAT) stops the move with that reason, and the original
+  stays.
+- *`purge`* also sees a bind mount of the folder when the file system itself is mounted from a subfolder.
+- *`restore`* brings back the folder it was asked for. `a--b` and `a/b` shared one record, and the record
+  of the first was lost. A second archive of one path keeps the record of the first beside its own.
+
 ### Changed
 
 - All tests of a release run on GitHub's machines, with the same programs as before (rsync, fd,

@@ -66,6 +66,8 @@ REMOTE_DIGEST_CMD = (
     'if [ -L "$f" ]; then '
     "printf 'symlink:%s' \"$(readlink \"$f\")\" | sha256sum 2>/dev/null "
     "| cut -c1-64 | tr -d '\\n'; printf ' %s\\n' \"$f\"; "
+    'elif [ ! -f "$f" ]; then '
+    "printf '" + UNREADABLE_MARKER + " %s\\n' \"$f\"; "
     "else "
     'h=$(sha256sum "$f" 2>/dev/null | cut -c1-64); '
     'if [ -z "$h" ]; then printf "' + UNREADABLE_MARKER + ' %s\\n" "$f"; '

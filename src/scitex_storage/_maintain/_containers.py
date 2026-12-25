@@ -33,6 +33,8 @@ import socket
 import subprocess
 from pathlib import Path
 
+from .._transfer._docker_access import DockerUnavailableError
+
 DB_IMAGE = re.compile(r"(postgres|mysql|mariadb|mongo|redis)", re.I)
 _ANON = re.compile(r"^[0-9a-f]{64}$")
 _SKIP_COMMS = ("docker-proxy", "containerd-shim", "dockerd", "containerd")
@@ -44,18 +46,32 @@ def _docker(*args: str, timeout: float = 60) -> subprocess.CompletedProcess:
     )
 
 
+def _answer(result: subprocess.CompletedProcess, what: str) -> str:
+    """stdout, or raise. A container that ended meanwhile is no failure."""
+    lines = [ln for ln in result.stderr.splitlines() if ln.strip()]
+    gone = lines and all("no such" in ln.lower() for ln in lines)
+    if result.returncode != 0 and not gone:
+        detail = " | ".join(lines[-3:]) or f"exit {result.returncode}"
+        raise DockerUnavailableError(f"docker {what} failed: {detail}")
+    return result.stdout
+
+
 def list_containers() -> list[dict]:
-    """``docker inspect`` of every container (running or not)."""
+    """``docker inspect`` of every container (running or not).
+
+    Empty without a docker program. Raises :class:`DockerUnavailableError`
+    when docker is there and does not answer.
+    """
     if not shutil.which("docker"):
         return []
-    ids = _docker("ps", "-aq", "--no-trunc").stdout.split()
+    ids = _answer(_docker("ps", "-aq", "--no-trunc"), "ps").split()
     if not ids:
         return []
-    out = _docker("inspect", *ids, timeout=120)
+    out = _answer(_docker("inspect", *ids, timeout=120), "inspect")
     try:
-        return json.loads(out.stdout or "[]")
-    except ValueError:
-        return []
+        return json.loads(out or "[]")
+    except ValueError as exc:
+        raise DockerUnavailableError(f"docker inspect: no JSON ({exc})") from exc
 
 
 def _time(stamp: str | None) -> datetime.datetime | None:

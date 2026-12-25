@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import random
 import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
@@ -48,28 +49,31 @@ def stream_nodes(
         args += ["--recursive"]
     args += [flag for flag in extra if flag not in args]
     command = restic_command(repo, [*args, snapshot, *paths])
-    proc = subprocess.Popen(
-        command,
-        env=restic_env(repo.password_file),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    assert proc.stdout is not None
-    try:
-        for line in proc.stdout:
-            line = line.strip()
-            if not line.startswith("{"):
-                continue
-            try:
-                yield json.loads(line)
-            except ValueError:
-                continue
-    finally:
-        proc.stdout.close()
-        stderr = proc.stderr.read() if proc.stderr else ""
-        if proc.wait() != 0:
-            raise SnapshotError(f"ls: {stderr.strip()[-300:]}", code=proc.returncode)
+    # stderr goes to a file: a pipe nobody reads fills up, and both sides wait.
+    with tempfile.TemporaryFile() as errors:
+        proc = subprocess.Popen(
+            command,
+            env=restic_env(repo.password_file),
+            stdout=subprocess.PIPE,
+            stderr=errors,
+            text=True,
+        )
+        assert proc.stdout is not None
+        try:
+            for line in proc.stdout:
+                line = line.strip()
+                if not line.startswith("{"):
+                    continue
+                try:
+                    yield json.loads(line)
+                except ValueError:
+                    continue
+        finally:
+            proc.stdout.close()
+            if proc.wait() != 0:
+                errors.seek(0)
+                message = errors.read().decode(errors="replace").strip()[-300:]
+                raise SnapshotError(f"ls: {message}", code=proc.returncode)
 
 
 @dataclass

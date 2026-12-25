@@ -1723,6 +1723,21 @@ def test_real_write_setup_permission_failure_retains_native_errno(project_pair, 
     assert result == ("write_error", errno.EACCES)
 
 
+def test_saving_a_file_keeps_its_mode(project_pair, _with_resolver):
+    _boot_django_for_storage_gui()
+    # Arrange
+    from scitex_storage._django.project_files import write_file
+
+    target = project_pair["proj_a"]._root / "run.sh"
+    target.write_text("#!/bin/sh")
+    target.chmod(0o755)
+    request = _post_request_for(project_pair["user_a"], {})
+    # Act
+    write_file(request, "run.sh", "#!/bin/sh\necho saved")
+    # Assert
+    assert target.stat().st_mode & 0o777 == 0o755
+
+
 def test_real_midwrite_encoding_error_cleans_temp_and_preserves_prior_output(project_pair, _with_resolver):
     _boot_django_for_storage_gui()
     # Arrange
