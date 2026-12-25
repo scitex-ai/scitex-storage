@@ -9,14 +9,15 @@ tags: [scitex-storage-quick-start]
 
 ```bash
 scitex-storage survey ~/proj/my-exp        # read-only: what lives here
-scitex-storage archive ~/proj/old-exp --to scitex-nas-01
+scitex-storage archive ~/proj/old-exp --to ARCHIVE_HOST
         # dry-run by default: prints the plan, moves nothing
-scitex-storage archive ~/proj/old-exp --to scitex-nas-01 --yes
+        # ARCHIVE_HOST: one of the destinations the package knows
+scitex-storage archive ~/proj/old-exp --to ARCHIVE_HOST --yes
         # syncs, reads the destination back, writes the manifest,
         # retains the source in seven-day recovery staging after SHA verification
-scitex-storage archive ~/proj/paper --to scitex-nas-02 --yes --verify-content
+scitex-storage archive ~/proj/paper --to ARCHIVE_HOST --yes --verify-content
         # independent SHA verification is mandatory for every relocating move
-scitex-storage archive ~/proj/old-exp --to scitex-nas-01 --yes --retire-source
+scitex-storage archive ~/proj/old-exp --to ARCHIVE_HOST --yes --retire-source
         # verified copy, then the source moves to restorable staging
         # (swept after retention) instead of being deleted
 scitex-storage sweep-restorable --yes  # delete expired staged originals
