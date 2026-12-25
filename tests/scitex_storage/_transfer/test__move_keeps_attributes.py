@@ -4,7 +4,11 @@ import os
 
 import pytest
 
-from scitex_storage._transfer._move import apply_move, plan_move
+from scitex_storage._transfer._move import (
+    MoveRecoveryRequired,
+    apply_move,
+    plan_move,
+)
 
 
 @pytest.fixture
@@ -45,3 +49,44 @@ def test_move_keeps_an_extended_attribute(marked, tmp_path):
     target = _move(marked, tmp_path)
     # Assert
     assert os.getxattr(target / "a", "user.owner") == b"lab 3"
+
+
+@pytest.fixture
+def refusing_target(tmp_path):
+    """rsync as it ends on a target that holds no attributes (NFS, exFAT)."""
+    programs = tmp_path / "programs"
+    programs.mkdir()
+    (programs / "rsync").write_text(
+        "#!/bin/sh\n"
+        "echo 'rsync: [receiver] rsync_xal_set: lsetxattr(\"/t/a\",\"user.owner\")"
+        " failed: Operation not supported (95)' >&2\n"
+        "exit 23\n"
+    )
+    (programs / "rsync").chmod(0o755)
+    previous = os.environ["PATH"]
+    os.environ["PATH"] = f"{programs}{os.pathsep}{previous}"
+    yield
+    os.environ["PATH"] = previous
+
+
+def test_move_says_that_the_target_cannot_hold_attributes(
+    source, tmp_path, refusing_target
+):
+    # Arrange
+    # Act
+    # Assert
+    with pytest.raises(MoveRecoveryRequired, match="cannot hold the ACLs or ext"):
+        _move(source, tmp_path)
+
+
+def test_source_stays_when_the_target_cannot_hold_attributes(
+    source, tmp_path, refusing_target
+):
+    # Arrange
+    # Act
+    try:
+        _move(source, tmp_path)
+    except MoveRecoveryRequired:
+        pass
+    # Assert
+    assert sorted(p.name for p in source.iterdir()) == ["a", "b"]

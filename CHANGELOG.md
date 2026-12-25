@@ -52,7 +52,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - *Saving a file in the browser* keeps its permissions. The file became readable for its owner only,
   and a script lost its executable bit.
 - *`move`* carries hard links, extended attributes and ACLs to the new place. They were lost without a
-  word. A target that cannot hold them stops the move, and the original stays.
+  word. A target that cannot hold them (NFS, exFAT) stops the move with that reason, and the original
+  stays.
 - *`purge`* also sees a bind mount of the folder when the file system itself is mounted from a subfolder.
 - *`restore`* brings back the folder it was asked for. `a--b` and `a/b` shared one record, and the record
   of the first was lost. A second archive of one path keeps the record of the first beside its own.

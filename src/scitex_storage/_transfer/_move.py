@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -270,6 +271,23 @@ def _run_process_group(command, stopped, on_start=None):
                 _terminate_group(process)
 
 
+#: What rsync prints when the target file system refuses an ACL or attribute.
+_ATTRIBUTE_REFUSED = re.compile(
+    r"(sys_acl_|set_acl|setxattr|xattr|\bACLs?\b).*(not supported|not permitted)", re.I
+)
+
+
+def _reason(exc: BaseException, plan) -> str:
+    """Why the move stopped, in one sentence a reader can act on."""
+    if isinstance(exc, RuntimeError) and _ATTRIBUTE_REFUSED.search(str(exc)):
+        return (
+            f"the file system of {plan.destination.parent} cannot hold the ACLs "
+            "or extended attributes of the source. Choose a target on a file "
+            "system that can, or remove them from the source first"
+        )
+    return f"{type(exc).__name__}: {exc}"
+
+
 def _existing(plan):
     if not plan.manifest_path.exists():
         return None
@@ -450,8 +468,11 @@ def _apply(plan, stopped):
             error = MoveCancelled
         elif isinstance(exc, _TerminationPending):
             error = MoveInProgress
+        stays = "" if record.staged_path else f" The source stays at {plan.source}."
         raise error(
-            "Move did not finish; inspect its retained transaction receipt", record
+            f"Move did not finish: {_reason(exc, plan)}.{stays} "
+            f"Receipt: {plan.manifest_path}",
+            record,
         ) from exc
     finally:
         if (
