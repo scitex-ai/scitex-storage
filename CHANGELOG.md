@@ -7,8 +7,23 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `snapshot count --name-folders`: names the folders that a failed `create` gives only as a count
+  and a position in the status file and the alarm. Only the terminal shows the names.
+
 ### Fixed
 
+- *A backup that passed before can now fail with exit 44.* `snapshot create` and `snapshot count
+  --compare-live` fail when a source, or a direct child folder of a source, is missing from the
+  snapshot, is there without its files, or may not be read. Before, a folder of up to 10 files (or
+  0.5 % of a large source) fitted into the tolerance, and `count` took a folder it may not read for
+  an empty one. Folders that are excluded, are mount points, or came or went during the run do not
+  count. What to do: run `snapshot count --name-folders SRC` on that machine, with the same
+  `--exclude` options as `create`. Then give the backup user the right to read the folder, or
+  exclude it on purpose with `--exclude`, and run `create` again. The snapshot itself was written
+  and stays.
+- `snapshot count`: a path given together with a path inside it counts all its files.
 - `snapshot restore-test`: removing its scratch folder leaves the mode of folders alone that a
   restored link leads to.
 

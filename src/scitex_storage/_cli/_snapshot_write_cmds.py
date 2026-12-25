@@ -139,7 +139,8 @@ def init_cmd(
     show_default=True,
     help="Fail when a source's snapshot holds fewer files or bytes than the "
     "live count by more than this fraction (at least 10 files / 64 MiB of "
-    "slack, for files changing during the run).",
+    "slack, for files changing during the run). A source or a direct child "
+    "folder of one that is missing fails whatever the tolerance.",
 )
 @yes_option
 @dry_run_option

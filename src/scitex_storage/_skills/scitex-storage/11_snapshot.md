@@ -26,7 +26,7 @@ Writes preview by default; `--yes` applies; `--dry-run` wins.
 |---|---|---|
 | `init [--chunker-from R0] [--require-mount M]` | create a repository | existing repo; repo not on mounted M |
 | `create SRC... [--exclude P] [--tag T] [--require-mount M] [--min-file-ratio 0.5] [--coverage-tolerance 0.005]` | `restic backup` scoped by mountinfo (see Scoping), then the coverage check | missing/empty/nested source; fewer files than ratio x previous snapshot; repo not on mounted M |
-| `count [PATH...] [--snapshot ID] [--compare-live] [--exclude P]` | files/bytes/dirs per path from `restic ls` (no restore); `--compare-live` judges against a live stat-only count | |
+| `count [PATH...] [--snapshot ID] [--compare-live] [--name-folders] [--exclude P]` | files/bytes/dirs per path from `restic ls` (no restore); `--compare-live` judges against a live stat-only count | |
 | `copy --to R2 [--to-password-file] [--to-option]` | `restic copy`, then `check` R2 | (restic errors) |
 | `prune [--keep-last 3 --keep-daily 14 --keep-weekly 8 --keep-monthly 12] [--min-keep 3]` | `forget --dry-run` plan, then `forget --prune` | removing the newest snapshot; leaving < min-keep |
 | `validate [--read-data-subset 10%]` | `restic check` | |
@@ -68,7 +68,17 @@ drops EVERY file and restic still exits 0 (prod, 2026-12-05: 31,266 dirs, 0 of
   walk (same mount and user excludes) taken before and after the run. Short
   by more than `max(tolerance x live, 10 files / 64 MiB)` of the smaller live
   count -> exit 44, failed `create` stage. The per-source numbers are in
-  `stages.create.coverage`, so `status` and the alarm show them.
+  `stages.create.coverage`, so `status` and the alarm show them;
+- requires, without tolerance, every source and every direct child folder of a
+  source that is there both before and after the run, and at least one file in
+  each that holds files live. Excluded folders, mount points and folders
+  created or removed during the run are not required. A missing folder fails the
+  same way. The text gives its position, never its name: `1 folder(s) not in
+  snapshot (no. 2 by name)` is line 2 of `find SRC -mindepth 1 -maxdepth 1
+  -type d | LC_ALL=C sort`. A folder this user may not read is reported too, not
+  taken for empty. `count --name-folders SRC` (with the `--exclude` options of
+  `create`) prints the names on the terminal. `count --compare-live` applies the same rule to the
+  tree as it is now, so a folder made after the snapshot counts as missing.
 
 ## Before deleting originals
 

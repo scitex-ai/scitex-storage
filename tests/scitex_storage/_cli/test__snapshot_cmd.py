@@ -222,6 +222,28 @@ def test_count_of_an_absent_path_exits_44(env):
     assert result.exit_code == EXIT_SNAPSHOT_COVERAGE, result.output
 
 
+def test_count_name_folders_prints_the_name_of_a_missing_folder(env):
+    # Arrange
+    _run(env, "init", "--yes")
+    _run(env, "create", env["source"], "--yes")
+    (env["tmp"] / "users" / "bob").mkdir()
+    # Act
+    result = _run(env, "count", "--name-folders", env["source"])
+    # Assert
+    assert "not in snapshot: 'bob'" in result.output
+
+
+def test_count_compare_live_does_not_print_the_name(env):
+    # Arrange
+    _run(env, "init", "--yes")
+    _run(env, "create", env["source"], "--yes")
+    (env["tmp"] / "users" / "bob").mkdir()
+    # Act
+    result = _run(env, "count", "--compare-live", env["source"])
+    # Assert
+    assert "bob" not in result.output
+
+
 def test_validate_files_lists_every_file_through_a_read_only_access(env):
     # Arrange
     _run(env, "init", "--yes")
