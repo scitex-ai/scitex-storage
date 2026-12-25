@@ -103,3 +103,71 @@ def test_retire_deletes_the_source_when_the_archive_is_elsewhere(source, nas):
     apply_retire(plan)
     # Assert
     assert not source.exists()
+
+
+def test_backup_refuses_a_target_inside_the_source(source):
+    # Arrange
+    # Act
+    # Assert
+    with pytest.raises(RuntimeError, match="overlap"):
+        _backup(source, source / "deep" / "keep")
+
+
+def test_refused_backup_inside_the_source_copies_nothing(source):
+    # Arrange
+    # Act
+    try:
+        _backup(source, source / "deep" / "keep")
+    except RuntimeError:
+        pass
+    # Assert
+    assert [p for p in source.rglob("*") if p.is_file()] == [source / "data.bin"]
+
+
+@pytest.fixture
+def inside(source, nas):
+    """The place of a verified backup is a link into the source by now.
+
+    The copy lies in ``source/keep``; the record is the one of a tree that
+    holds the copy, as if every other check agreed.
+    """
+    _backup(source, nas / "copy")
+    (nas / "copy").rename(source / "keep")
+    (nas / "copy").symlink_to(source / "keep")
+    return plan_retire(plan_archive(source, DESTINATION).manifest_path)
+
+
+def test_retire_refuses_when_the_archive_lies_inside_the_source(inside):
+    # Arrange
+    # Act
+    # Assert
+    with pytest.raises(RetireRefusedError, match="overlap"):
+        apply_retire(inside)
+
+
+def test_retire_refuses_when_the_archive_is_a_sibling_to_delete(source, nas, tmp_path):
+    # Arrange -- the backup went to a tree of hard links to the source
+    twin = tmp_path / "twin"
+    twin.mkdir()
+    (twin / "data.bin").hardlink_to(source / "data.bin")
+    _backup(source, twin)
+    record = plan_archive(source, DESTINATION).manifest_path
+    plan = plan_retire(record, (str(twin),))
+    # Act
+    # Assert
+    with pytest.raises(RetireRefusedError, match="same place"):
+        apply_retire(plan)
+
+
+def test_backup_of_one_file_goes_to_a_folder_beside_it(source):
+    # Arrange
+    plan = plan_archive(
+        source / "data.bin",
+        DESTINATION,
+        remote_path=str(source / "keep"),
+        allow_file=True,
+    )
+    # Act
+    manifest = apply_archive(plan, remove_source=False, verify_content_too=True)
+    # Assert
+    assert manifest.verified == "verified"

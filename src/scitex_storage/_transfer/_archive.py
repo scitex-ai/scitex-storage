@@ -368,6 +368,7 @@ def apply_archive(
         plan.destination,
         plan.remote_path,
         plan.source.parent if is_file else plan.source,
+        whole_tree=not is_file,
         runner=runner,
     )
 

@@ -250,6 +250,7 @@ def apply_retire(plan: RetirePlan, *, runner=None, cancelled=None) -> dict:
             plan.manifest.destination,
             plan.manifest.remote_path,
             plan.source,
+            *(Path(s.path) for s in plan.siblings),
             runner=runner,
         )
     except SamePlaceError as exc:
