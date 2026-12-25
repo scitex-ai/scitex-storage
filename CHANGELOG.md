@@ -32,6 +32,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   deletion, and the second plan had lost this refusal.
 - *`release swap`* writes a relative link that is right when the folder of the link is itself reached
   through a link, and puts the old target back when the check after the change fails.
+- *`relocate`* gives a dropped folder a place of its own in the archive (`<run>~2/...`) when junk from
+  inside it was archived first. The run stopped half-way there, without a conflict in the preview.
 
 ### Changed
 
