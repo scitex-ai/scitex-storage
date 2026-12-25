@@ -47,6 +47,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   answer. This was reported as "no containers", so no database looked at risk.
 - *A snapshot verb that runs into its time limit* (create, copy, verify, prune) records a failure in
   the status file. The status of the last good run stayed.
+- *Saving a file in the browser* keeps its permissions. The file became readable for its owner only,
+  and a script lost its executable bit.
 
 ### Changed
 

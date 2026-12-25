@@ -687,6 +687,9 @@ def write_file(request, rel_path: str, content: str) -> dict:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(content)
             fh.flush()
+            # mkstemp made the file 0600; an existing file keeps its own mode.
+            if target.exists():
+                os.fchmod(fh.fileno(), stat.S_IMODE(target.stat().st_mode))
             os.fsync(fh.fileno())
         os.replace(str(tmp), str(target))
     except OSError as exc:
