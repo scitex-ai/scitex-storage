@@ -362,9 +362,10 @@ def _sweep(
     deadline=None,
 ):
     kept = []
-    consumed = 0
+    consumed = worked = 0
     for index, entry in enumerate(entries):
-        if index >= max_items or stopped():
+        # Entries that must wait cost nothing and do not use the limit up.
+        if worked >= max_items or stopped():
             kept.extend(entries[index:])
             report.retained.extend(
                 str(row.get("staged_path", "")) for row in entries[index:]
@@ -406,6 +407,7 @@ def _sweep(
                 )
             else:
                 consumed += work_cost
+                worked += 1
                 expected = (entry["content_digest"], entry["size_bytes"])
                 if (
                     _bounded_snapshot(

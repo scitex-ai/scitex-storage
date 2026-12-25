@@ -38,6 +38,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   disk that was not mounted.
 - *`sweep-restorable`* keeps the record of staged data whose staging folder is not there (a disk that is
   not mounted) and names it as deferred. The record was dropped, and the data could not be restored.
+- *`sweep-restorable`* counts only entries it works on towards its limit of 32. Entries that had to
+  wait used the limit up, and expired ones behind them were never deleted.
 
 ### Changed
 
