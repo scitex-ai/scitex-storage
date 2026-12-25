@@ -10,7 +10,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -66,10 +65,14 @@ def _plan(tree, proc, *, reason=REASON, confirm=None):
     )
 
 
-def _spawn(proc: Path, cwd: Path, code: str = "import time; time.sleep(30)"):
-    child = subprocess.Popen([sys.executable, "-c", code], cwd=cwd)
+def _spawn(proc: Path, cwd: Path, setup: str = ""):
+    """A process that has done ``setup`` and now waits."""
+    code = f"import time\n{setup}\nprint('ready', flush=True)\ntime.sleep(30)"
+    child = subprocess.Popen(
+        [sys.executable, "-c", code], cwd=cwd, stdout=subprocess.PIPE
+    )
     (proc / str(child.pid)).symlink_to(f"/proc/{child.pid}")
-    time.sleep(0.3)
+    child.stdout.readline()
     return child
 
 
@@ -190,7 +193,7 @@ def test_plan_refuses_a_process_whose_cwd_is_inside(tree, proc, home, holder_in_
 
 def test_plan_refuses_a_process_holding_an_open_file(tree, proc, home):
     # Arrange
-    code = f"f = open({str(tree / 'a.bin')!r}); import time; time.sleep(30)"
+    code = f"f = open({str(tree / 'a.bin')!r})"
     child = _spawn(proc, tree.parent, code)
     # Act
     try:
