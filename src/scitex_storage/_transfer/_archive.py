@@ -87,6 +87,7 @@ from ._archive_records import (
     _unit_digest,
 )
 from ._archive_records import iter_manifests as iter_manifests
+from ._archive_records import keep_earlier_record
 from ._archive_records import remote_tree_digest as remote_tree_digest
 from ._archive_transport import (
     _UNSAFE_REMOTE_PATHS,
@@ -298,6 +299,7 @@ def apply_archive(
             verification_evidence="Source cannot be fully hashed; left intact.",
             source_kind=plan.source_kind,
         )
+        keep_earlier_record(plan.manifest_path, plan.remote_path)
         atomic_json(plan.manifest_path, refusal.to_dict())
         raise ArchiveNotVerifiedError(refusal.verification_evidence)
     source_identity = plan.source.stat().st_dev, plan.source.stat().st_ino
@@ -474,6 +476,7 @@ def apply_archive(
     )
     transfer_stage("manifest")
     plan.manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    keep_earlier_record(plan.manifest_path, plan.remote_path)
     atomic_json(plan.manifest_path, manifest.to_dict())
 
     if verdict.may_remove_source:

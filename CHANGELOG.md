@@ -52,6 +52,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - *`move`* carries hard links, extended attributes and ACLs to the new place. They were lost without a
   word. A target that cannot hold them stops the move, and the original stays.
 - *`purge`* also sees a bind mount of the folder when the file system itself is mounted from a subfolder.
+- *`restore`* brings back the folder it was asked for. `a--b` and `a/b` shared one record, and the record
+  of the first was lost. A second archive of one path keeps the record of the first beside its own.
 
 ### Changed
 

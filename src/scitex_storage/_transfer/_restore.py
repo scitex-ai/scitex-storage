@@ -35,6 +35,7 @@ from ._archive_transport import (
     _UNSAFE_REMOTE_PATHS,
     _as_dir_contents,
     _manifest_path,
+    _plain_manifest_path,
     _quote_remote_path,
     _rsync_binary,
 )
@@ -99,14 +100,20 @@ def plan_restore(source: str | Path) -> RestorePlan:
     from ._archive import ArchiveManifest
 
     resolved = Path(source).expanduser().resolve()
-    manifest_path = _manifest_path(resolved)
-    if not manifest_path.exists():
-        raise FileNotFoundError(
-            f"no archive manifest found for {resolved} at {manifest_path} "
-            "-- was this directory ever archived from here?"
-        )
-    manifest = ArchiveManifest.from_dict(json.loads(manifest_path.read_text()))
-    return RestorePlan(manifest=manifest, manifest_path=manifest_path)
+    other = ""
+    for path in dict.fromkeys(
+        (_manifest_path(resolved), _plain_manifest_path(resolved))
+    ):
+        if not path.exists():
+            continue
+        manifest = ArchiveManifest.from_dict(json.loads(path.read_text()))
+        if manifest.source == str(resolved):
+            return RestorePlan(manifest=manifest, manifest_path=path)
+        other = f"; {path} is the record of another folder, {manifest.source}"
+    raise FileNotFoundError(
+        f"no archive manifest found for {resolved} at {_manifest_path(resolved)} "
+        f"-- was this directory ever archived from here?{other}"
+    )
 
 
 @logged_transfer("restore")

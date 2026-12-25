@@ -15,6 +15,8 @@ Nothing here is new; it is the same code, in the place its callers share.
 
 from __future__ import annotations
 
+import hashlib
+import os
 import shlex
 import shutil
 import subprocess
@@ -260,10 +262,24 @@ def _default_remote_path(
     return f"{remote_root.rstrip('/')}/{gethostname()}/{stamp}/{flattened}"
 
 
-def _manifest_path(source: Path) -> Path:
-    """Deterministic manifest filename for ``source`` (so restore can find it)."""
+def _plain_manifest_path(source: Path) -> Path:
+    """The name every version has used: ``/`` becomes ``--``."""
     flattened = str(source).lstrip("/").replace("/", "--")
     return _manifest_dir() / f"{flattened}.json"
+
+
+def _manifest_path(source: Path) -> Path:
+    """Deterministic manifest filename for ``source`` (so restore can find it).
+
+    ``a--b`` and ``a/b`` flatten to one name. A path in which a dash touches
+    another dash or a ``/`` therefore carries a mark made from the whole path.
+    """
+    plain = _plain_manifest_path(source)
+    inner = str(source).lstrip("/")
+    if not any(pair in inner for pair in ("--", "-/", "/-")):
+        return plain
+    mark = hashlib.sha256(os.fsencode(str(source))).hexdigest()[:12]
+    return plain.with_name(f"{plain.stem}.{mark}.json")
 
 
 #: Suffix for the manifest REPLICA written next to the archived tree on the

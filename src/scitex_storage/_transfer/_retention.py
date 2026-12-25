@@ -510,7 +510,14 @@ def _target_matches(entry, max_entries, stopped, verifier, deadline):
     ):
         return False
     receipt_path = Path(target.get("manifest_path", ""))
-    if not receipt_path.is_absolute() or receipt_path.is_symlink():
+    if not receipt_path.is_absolute():
+        return False
+    from ._archive_records import record_of_staged
+
+    # A later archive of the same path keeps this one's record beside its own.
+    receipt_path = record_of_staged(receipt_path, entry["staged_path"])
+    target = {**target, "manifest_path": str(receipt_path)}
+    if receipt_path.is_symlink():
         return False
     try:
         if receipt_path.stat().st_size > 65536:

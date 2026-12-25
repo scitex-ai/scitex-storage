@@ -14,6 +14,7 @@ that stayed in ``_archive.py``.
 from __future__ import annotations
 
 import json
+import shutil
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -152,6 +153,46 @@ def _unit_digest(plan: ArchivePlan, manifest: ContentManifest) -> str:
     if plan.source_kind == SOURCE_KIND_FILE:
         return manifest.digests.get(plan.source.name, "")
     return tree_digest(manifest)
+
+
+def keep_earlier_record(path: Path, remote_path: str) -> None:
+    """Copy the record at ``path`` aside before one of another place replaces it.
+
+    ``restore`` reads the newest record; the kept one still says where the
+    earlier archive lies and lets the sweep verify it.
+    """
+    try:
+        earlier = json.loads(path.read_text(encoding="utf-8"))
+        same = earlier["remote_path"] == remote_path
+        when = int(earlier["archived_at"])
+    except FileNotFoundError:
+        return
+    except (ValueError, KeyError, TypeError):
+        same, when = False, int(path.stat().st_mtime)
+    if same:
+        return
+    number = 0
+    while True:
+        tail = f"-{number}" if number else ""
+        kept = path.with_name(f"{path.stem}.kept-{when}{tail}.json")
+        if not kept.exists():
+            shutil.copy2(path, kept)
+            return
+        number += 1
+
+
+def record_of_staged(path: Path, staged_path: str) -> Path:
+    """The record that names ``staged_path``: ``path`` or one kept beside it."""
+    for candidate in (path, *sorted(path.parent.glob("*.kept-*.json"))):
+        if candidate != path and not candidate.name.startswith(f"{path.stem}.kept-"):
+            continue
+        try:
+            record = json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(record, dict) and record.get("staged_path") == staged_path:
+            return candidate
+    return path
 
 
 def iter_manifests() -> list[ArchiveManifest]:
