@@ -51,6 +51,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   and a script lost its executable bit.
 - *`move`* carries hard links, extended attributes and ACLs to the new place. They were lost without a
   word. A target that cannot hold them stops the move, and the original stays.
+- *`purge`* also sees a bind mount of the folder when the file system itself is mounted from a subfolder.
 
 ### Changed
 

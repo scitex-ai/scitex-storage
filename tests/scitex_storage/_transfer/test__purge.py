@@ -205,7 +205,8 @@ def test_plan_refuses_a_process_holding_an_open_file(tree, proc, home):
 def test_plan_refuses_a_bind_mount_sourced_inside(tree, proc, home):
     # Arrange: another mount namespace bind-mounts tree/sub at /data.
     device = os.lstat(tree).st_dev
-    inner = "/" + str(tree.relative_to(_purge._mount_point_of(tree)))
+    number = f"{os.major(device)}:{os.minor(device)}"
+    inner = _purge._path_in_filesystem(tree, number, proc)
     other = proc / "4242"
     (other / "ns").mkdir(parents=True)
     (other / "ns" / "mnt").symlink_to("mnt:[4026599999]")
