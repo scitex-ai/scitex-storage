@@ -25,6 +25,7 @@ wrong reflex.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -46,6 +47,21 @@ class RestoreNotVerifiedError(RuntimeError):
     Raised only when the caller asked for ``verify_content``. The remote copy
     is untouched, whatever ``delete_remote`` said.
     """
+
+
+class LocalDataInTheWayError(FileExistsError):
+    """Something is at the original path; nothing was restored over it."""
+
+
+def is_occupied(path: Path) -> bool:
+    """True for anything at ``path`` except an empty directory."""
+    if path.is_dir() and not path.is_symlink():
+        return any(path.iterdir())
+    return path.exists() or path.is_symlink()
+
+
+def _archive_date(manifest) -> str:
+    return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(manifest.archived_at))
 
 
 def restored_digest(path: Path, *, is_file: bool) -> str:
@@ -99,6 +115,7 @@ def apply_restore(
     *,
     delete_remote: bool = False,
     verify_content: bool = False,
+    overwrite: bool = False,
     runner=None,
 ) -> Path:
     """Pull the archived directory (or single file) back to its original path.
@@ -113,10 +130,14 @@ def apply_restore(
     ``verify_content=True`` re-hashes the restored data and requires it to
     reproduce the manifest's ``content_digest`` before anything else happens,
     ``delete_remote`` included. A missing baseline or a different digest
-    raises :class:`RestoreNotVerifiedError`. It is off by default so existing
-    callers that restore into a non-empty directory keep merge semantics.
+    raises :class:`RestoreNotVerifiedError`.
     ``delete_remote=True`` always includes it: rsync's exit code says nothing
     about a local file it skipped, and the remote copy may be the only good one.
+
+    Something at the original path (other than an empty directory) raises
+    :class:`LocalDataInTheWayError` before anything is sent. ``overwrite=True``
+    restores over it: files of the archive replace local ones by content, not
+    by size and time, and local files the archive does not hold stay.
 
     A manifest whose ``source_kind`` is ``"file"`` restores the single entry
     ``remote_path/<name>`` to the original file path.
@@ -134,12 +155,21 @@ def apply_restore(
         if is_file
         else _as_dir_contents(manifest.remote_path)
     )
+    occupied = is_occupied(source)
+    if occupied and not overwrite:
+        raise LocalDataInTheWayError(
+            f"refusing to restore over {source}: it holds data that may be newer "
+            f"than the archive of {_archive_date(manifest)} -- nothing was "
+            f"changed. Move it away, or pass --overwrite (overwrite=True) to "
+            f"replace it with the archived files."
+        )
     transfer_stage("rsync")
     result: SSHResult = sync_dir(
         manifest.destination,
         str(source),
         remote,
         direction="pull",
+        extra_opts=("--checksum",) if occupied else (),
         runner=runner,
     )
     if not result.success:

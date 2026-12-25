@@ -20,6 +20,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - *`restore --delete-remote`* compares the restored data with the content recorded in the manifest
   before the remote copy goes. A damaged local file with the same size and time was kept, and the
   good copy deleted. An archive without recorded content is restored but never deleted.
+- *`restore`* refuses when there is data at the original path. The archive replaced newer files
+  without a word before. *`restore --overwrite`* restores over them, compared by content.
 - *`worktree reclaim`* gives every worktree its own folder for rescued files (name plus a mark made
   from its full path), and a rescued file is never written over another one. The files of two
   worktrees with the same folder name shared one place, and one set was lost.

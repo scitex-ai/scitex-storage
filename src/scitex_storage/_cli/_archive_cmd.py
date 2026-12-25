@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import click
 
@@ -31,7 +32,11 @@ from .._transfer._archive_transport import (
     resolve_destination,
 )
 from .._transfer._audit import refused_transfer
-from .._transfer._restore import RestoreNotVerifiedError
+from .._transfer._restore import (
+    LocalDataInTheWayError,
+    RestoreNotVerifiedError,
+    is_occupied,
+)
 from .._transfer._same_place import SamePlaceError
 from .._transfer._tier import pointer_path_for, read_pointer, restore_tiered
 from ._compat import spec_command_kwargs
@@ -257,7 +262,8 @@ def archive_cmd(
         description=(
             "Reads the manifest `archive` wrote for SOURCE and pulls the "
             "data back via scitex-ssh's sync_dir. The remote copy is kept "
-            "by default -- pass --delete-remote to remove it after a "
+            "by default, and data at the original path is never replaced "
+            "without --overwrite. Pass --delete-remote to remove it after a "
             "verified restore. Defaults to a dry-run (--dry-run is "
             "accepted explicitly too).",
         ),
@@ -279,6 +285,12 @@ def archive_cmd(
     "content the manifest records.",
 )
 @click.option(
+    "--overwrite",
+    is_flag=True,
+    help="Restore over data that is at the original path. Without this flag "
+    "such a restore is refused.",
+)
+@click.option(
     "--dry-run",
     is_flag=True,
     help="Preview only; no transfer or source changes.",
@@ -294,6 +306,7 @@ def archive_cmd(
 def restore_cmd(
     source: str,
     delete_remote: bool,
+    overwrite: bool,
     dry_run: bool,
     confirmed: bool,
     as_json: bool,
@@ -308,6 +321,10 @@ def restore_cmd(
     # refuses to write over anything now occupying the original path.
     pointer = read_pointer(source)
     restored_path = None
+    original = Path(plan.manifest.source)
+    refusal = None
+    if not do_apply and is_occupied(original) and not overwrite:
+        refusal = f"{original} holds data; --yes is refused without --overwrite"
     if do_apply and pointer is not None:
         try:
             restored_path = restore_tiered(source, delete_remote=delete_remote)
@@ -315,13 +332,17 @@ def restore_cmd(
             raise click.ClickException(str(exc)) from exc
     elif do_apply:
         try:
-            restored_path = apply_restore(plan, delete_remote=delete_remote)
-        except RestoreNotVerifiedError as exc:
+            restored_path = apply_restore(
+                plan, delete_remote=delete_remote, overwrite=overwrite
+            )
+        except (LocalDataInTheWayError, RestoreNotVerifiedError) as exc:
             raise click.ClickException(str(exc)) from exc
     if as_json:
         payload = restore_plan_to_json_dict(
             plan, applied=do_apply, restored_path=restored_path
         )
+        if refusal:
+            payload["would_refuse"] = refusal
         if pointer is not None:
             payload["tier_pointer"] = str(pointer_path_for(plan.manifest.source))
             payload["tier_pointer_removed"] = restored_path is not None
@@ -330,6 +351,8 @@ def restore_cmd(
         click.echo(
             format_restore_report(plan, applied=do_apply, restored_path=restored_path)
         )
+        if refusal:
+            click.echo(f"  WOULD REFUSE: {refusal}")
         if pointer is not None:
             click.echo(
                 f"  tier pointer {pointer_path_for(plan.manifest.source)}: "

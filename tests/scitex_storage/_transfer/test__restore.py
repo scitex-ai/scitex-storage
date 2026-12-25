@@ -62,7 +62,9 @@ def test_verified_restore_accepts_matching_content(tmp_path):
     digest = hashlib.sha256(b"data").hexdigest()
     plan = _plan(_manifest(source, kind="file", digest=digest), tmp_path)
     # Act
-    restored = apply_restore(plan, verify_content=True, runner=_Recorder())
+    restored = apply_restore(
+        plan, verify_content=True, overwrite=True, runner=_Recorder()
+    )
     # Assert
     assert restored == source
 
@@ -76,7 +78,7 @@ def test_verified_restore_refuses_different_content(tmp_path):
     # Act
     raised = False
     try:
-        apply_restore(plan, verify_content=True, runner=_Recorder())
+        apply_restore(plan, verify_content=True, overwrite=True, runner=_Recorder())
     except RestoreNotVerifiedError:
         raised = True
     # Assert
@@ -91,7 +93,13 @@ def test_refused_restore_never_deletes_the_remote_copy(tmp_path):
     plan = _plan(_manifest(source, kind="file", digest="0" * 64), tmp_path)
     # Act
     try:
-        apply_restore(plan, verify_content=True, delete_remote=True, runner=runner)
+        apply_restore(
+            plan,
+            verify_content=True,
+            delete_remote=True,
+            overwrite=True,
+            runner=runner,
+        )
     except RestoreNotVerifiedError:
         pass
     # Assert
