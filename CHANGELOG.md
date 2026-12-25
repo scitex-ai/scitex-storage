@@ -42,6 +42,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   wait used the limit up, and expired ones behind them were never deleted.
 - *A named pipe in a tree* counts as unreadable, here and on the storage host, so `move`, `archive` and
   the other verbs that compare content refuse the tree. They waited for ever.
+- *Listing a snapshot* goes on when restic writes many warnings. Both programs waited for each other.
 
 ### Changed
 
