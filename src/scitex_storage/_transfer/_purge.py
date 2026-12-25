@@ -67,6 +67,8 @@ class PurgePlan:
     holders: list[str] = field(default_factory=list)
     mounts: list[str] = field(default_factory=list)
     refusals: list[str] = field(default_factory=list)
+    #: What the caller typed to confirm; checked again when the plan is applied.
+    confirm: str = ""
 
     @property
     def ready(self) -> bool:
@@ -308,7 +310,9 @@ def plan_purge(
     """Inspect ``path`` (a directory tree or a regular file) and list every
     reason it must not be deleted. Read-only."""
     given = Path(path)
-    plan = PurgePlan(path=str(given), reason=reason, with_sidecars=with_sidecars)
+    plan = PurgePlan(
+        path=str(given), reason=reason, with_sidecars=with_sidecars, confirm=confirm
+    )
     if not given.is_absolute():
         plan.refusals.append(f"path must be absolute: {given}")
         return plan
@@ -432,7 +436,7 @@ def apply_purge(plan: PurgePlan, *, proc: Path = Path("/proc")) -> dict:
     fresh = plan_purge(
         plan.path,
         reason=plan.reason,
-        confirm=plan.path,
+        confirm=plan.confirm,
         proc=proc,
         with_sidecars=plan.with_sidecars,
     )

@@ -28,6 +28,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - *`images prune`* (also run by `maintain`) keeps a build that a link in any folder above it, or in a
   neighbouring folder, points to. Only links inside the pruned folder counted before, so the image
   behind `containers/<name>.sif` could be deleted.
+- *`purge --yes`* refuses when `--confirm` does not repeat the path. The plan is made again before the
+  deletion, and the second plan had lost this refusal.
 
 ### Changed
 

@@ -245,6 +245,15 @@ def test_plan_counts_internal_hard_links_as_freed(tree, proc, home):
     assert plan.expected_bytes_freed == plan.allocated_bytes
 
 
+def test_apply_refuses_a_plan_with_another_confirmed_path(tree, proc, home):
+    # Arrange
+    plan = _plan(tree, proc, confirm=str(tree.parent))
+    # Act
+    # Assert
+    with pytest.raises(_purge.PurgeRefusedError, match="--confirm"):
+        _purge.apply_purge(plan, proc=proc)
+
+
 def test_apply_deletes_the_tree(tree, proc, home):
     # Arrange
     plan = _plan(tree, proc)
