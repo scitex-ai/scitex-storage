@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-25
+
 ### Fixed
 
 - *`archive`, `backup` and `tier`* never write over data that is already at the remote place: when it
