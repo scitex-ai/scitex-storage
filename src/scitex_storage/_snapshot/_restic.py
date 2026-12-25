@@ -121,6 +121,10 @@ def _env(password_file: str) -> dict:
     return env
 
 
+#: Exit code recorded for a run that hit its time limit (as ``timeout(1)``).
+TIMEOUT_CODE = 124
+
+
 def run_restic(
     repo: Repo,
     args: Sequence[str],
@@ -128,15 +132,25 @@ def run_restic(
     timeout: float | None = None,
     runner: Runner = subprocess.run,
 ) -> subprocess.CompletedProcess:
-    """Run ``restic -r REPO [-o OPT]... ARGS`` with the password file."""
-    return runner(
-        restic_command(repo, args),
-        env=_env(repo.password_file),
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
-    )
+    """Run ``restic -r REPO [-o OPT]... ARGS`` with the password file.
+
+    Running into ``timeout`` raises :class:`SnapshotError`, so every verb
+    records it like any other failure of restic.
+    """
+    try:
+        return runner(
+            restic_command(repo, args),
+            env=_env(repo.password_file),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise SnapshotError(
+            f"{args[0]}: stopped after its time limit of {timeout} s",
+            code=TIMEOUT_CODE,
+        ) from exc
 
 
 def error_text(result: subprocess.CompletedProcess) -> str:

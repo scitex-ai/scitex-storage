@@ -45,6 +45,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - *Listing a snapshot* goes on when restic writes many warnings. Both programs waited for each other.
 - *`placement validate`* and the rule for old containers fail when Docker is installed and does not
   answer. This was reported as "no containers", so no database looked at risk.
+- *A snapshot verb that runs into its time limit* (create, copy, verify, prune) records a failure in
+  the status file. The status of the last good run stayed.
 
 ### Changed
 

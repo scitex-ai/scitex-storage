@@ -312,7 +312,11 @@ def apply_create(
         reason = "; ".join(plan.refusals)
         _fail(status_path, plan.repo, f"refused: {reason}")
         raise SnapshotRefused(reason)
-    result = run_restic(repo, backup_args(plan), timeout=timeout, runner=runner)
+    try:
+        result = run_restic(repo, backup_args(plan), timeout=timeout, runner=runner)
+    except SnapshotError as exc:
+        _fail(status_path, plan.repo, str(exc))
+        raise
     summary = next(
         (
             o
