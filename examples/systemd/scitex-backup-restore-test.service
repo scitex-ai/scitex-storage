@@ -1,0 +1,26 @@
+[Unit]
+Description=scitex-storage restore test from the SECOND repository (off-host copy)
+Documentation=https://github.com/scitex-ai/scitex-storage
+After=network-online.target
+Wants=network-online.target
+OnFailure=scitex-backup-failed@%n.service
+
+[Service]
+Type=oneshot
+User=scitex-backup
+Group=scitex-backup
+EnvironmentFile=/etc/scitex-backup/snapshot.env
+LoadCredential=restic-pass:/etc/scitex-backup/restic.pass
+Environment=SCITEX_STORAGE_SNAPSHOT_PASSWORD_FILE=%d/restic-pass
+# Compare restored files with the live ones (read-only).
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/backup-disk /var/lib/scitex-backup
+PrivateTmp=yes
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h
+ExecStart=/opt/scitex-storage/bin/scitex-storage snapshot --repo ${SNAPSHOT_COPY_TO} --json restore-test --scratch ${SNAPSHOT_SCRATCH} --yes

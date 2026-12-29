@@ -48,7 +48,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .._measure._space import remote_free_bytes
+from ._reclaim_copy import VerifiedCopy, _listing, _refuse_unremovable, _state
+from ._reclaim_copy import remove_source as _remove_unchanged
 from ._sweep import InsufficientSpaceError, SweepCandidate, check_space
+from ._sweep_pack import count_files, refuse_untarable
 
 #: Read size for the tar->ssh pump. Large enough that the hash and the
 #: socket write are not dominated by syscall overhead on a multi-GB tree.
@@ -203,13 +206,18 @@ def stream_sweep_to_remote(
     # Counted UP FRONT, not after the stream: with remove_source=True the
     # tree is gone by then, and a count taken from a deleted directory is
     # the kind of number that quietly becomes 0 and reads as success.
-    member_count = _count_members(candidate.path)
+    listing = _listing(candidate.path)
+    member_count = count_files(candidate.path, listing)
     if member_count == 0:
         raise RuntimeError(
             f"refusing to stream {candidate.path}: it holds 0 files "
             "(changed since planning?) -- nothing was transferred and the "
             "source is untouched"
         )
+
+    refuse_untarable(candidate.path, listing)
+    if remove_source:
+        _refuse_unremovable(candidate.path, listing)
 
     # 1. REFUSE TO OVERWRITE. Checked before the space probe so a caller
     #    re-running after a success gets "already there", not "no room".
@@ -328,12 +336,13 @@ def stream_sweep_to_remote(
             f"data is safe at the temp name; the source is untouched."
         )
 
-    # 6. Source removal LAST, opt-in, and only on a verified stream.
+    # 6. Source removal LAST, opt-in, only on a verified stream, and only if
+    #    the source is still what was listed before the stream began: the
+    #    checksum says nothing about a file added after tar read its folder.
     source_removed = False
     if remove_source:
-        import shutil
-
-        shutil.rmtree(candidate.path)
+        remote = Path(f"{destination}:{remote_final}")
+        _remove_unchanged(VerifiedCopy(candidate.path, remote, _state(listing)))
         source_removed = True
 
     return StreamedSweep(
@@ -365,22 +374,5 @@ def _remote_unlink(destination: str, remote_path: str, runner=None) -> None:
     except (OSError, subprocess.SubprocessError):
         pass
 
-
-def _count_members(path: Path) -> int:
-    """Count regular files, matching _sweep's traversal doctrine.
-
-    Never descends symlinked directories -- same rule as ``scan()`` and
-    ``_sweep_one``, so the member count means the same thing across the
-    package rather than being subtly different per call site.
-    """
-    import os
-
-    count = 0
-    for dirpath, dirnames, filenames in os.walk(path, topdown=True, followlinks=False):
-        dirnames[:] = [
-            d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))
-        ]
-        count += len(filenames)
-    return count
 
 # EOF

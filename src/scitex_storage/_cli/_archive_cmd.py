@@ -5,11 +5,21 @@
 from __future__ import annotations
 
 import json
+import shlex
+from pathlib import Path
 
 import click
 
+from .._measure._scan import MissingSystemDependencyError
+from .._report import (
+    archive_plan_to_json_dict,
+    format_archive_report,
+    format_restore_report,
+    restore_plan_to_json_dict,
+)
 from .._transfer._archive import (
     DESTINATIONS,
+    ArchivePlaceTakenError,
     _rsync_binary,
     apply_archive,
     apply_restore,
@@ -18,17 +28,47 @@ from .._transfer._archive import (
 )
 from .._transfer._archive_transport import (
     RETIRED_DESTINATIONS,
+    _validate_remote_path,
     probe_transport,
     resolve_destination,
 )
-from .._measure._scan import MissingSystemDependencyError
-from .._report import (
-    archive_plan_to_json_dict,
-    format_archive_report,
-    format_restore_report,
-    restore_plan_to_json_dict,
+from .._transfer._audit import refused_transfer
+from .._transfer._restore import (
+    LocalDataInTheWayError,
+    RestoreNotVerifiedError,
+    is_occupied,
 )
+from .._transfer._same_place import SamePlaceError
+from .._transfer._tier import pointer_path_for, read_pointer, restore_tiered
 from ._compat import spec_command_kwargs
+
+
+def _remote_path_option(ctx, param, value):
+    """Reject ambiguous remote paths before transport checks or source scans."""
+    if value:
+        try:
+            _validate_remote_path(value)
+        except ValueError as exc:
+            raise click.BadParameter(str(exc), ctx=ctx, param=param) from exc
+    return value
+
+
+def _say_where_it_goes(verb: str, plan, exclude_patterns: tuple[str, ...]) -> None:
+    """Name the place before the copy starts, and how to go on there.
+
+    The default place carries the time of the run, so a second run without
+    ``--remote-path`` starts a new copy beside an interrupted one.
+    """
+    command = ["scitex-storage", verb, str(plan.source), "--to", plan.destination]
+    command += ["--remote-path", plan.remote_path]
+    for pattern in exclude_patterns:
+        command += ["--exclude", pattern]
+    click.echo(
+        f"Copying to {plan.destination}:{plan.remote_path}\n"
+        f"If this run is interrupted, go on there with:\n"
+        f"  {shlex.join([*command, '--yes'])}",
+        err=True,
+    )
 
 
 def _require_rsync() -> None:
@@ -42,6 +82,7 @@ def _require_rsync() -> None:
         _rsync_binary()
     except MissingSystemDependencyError as exc:
         raise click.ClickException(str(exc)) from exc
+
 
 # "archive"/"restore" are ecosystem-canonical mutating verbs (scitex-dev
 # audit-cli §2 / the universal-flags convention doc), which requires a
@@ -57,13 +98,13 @@ def _require_rsync() -> None:
 @click.command(
     "archive",
     **spec_command_kwargs(
-        summary="Move a directory to nas/nas2 over ssh, verify, then remove locally.",
+        summary="Verify content independently and stage the original restorable.",
         description=(
             "Pushes SOURCE to --to (nas or nas2) via scitex-ssh's sync_dir "
             "(rsync-over-ssh), verifies the sync succeeded (checksummed by "
             "default -- reads every byte on both sides), writes a manifest "
             "under ~/.scitex/scitex-storage/runtime/archive-manifests/, and "
-            "ONLY THEN removes the local SOURCE. A failed sync leaves "
+            "ONLY THEN stages SOURCE restorable for seven days. A failed sync leaves "
             "SOURCE completely untouched and no manifest is written. "
             "Defaults to a dry-run (--dry-run is accepted explicitly too).",
         ),
@@ -71,7 +112,7 @@ def _require_rsync() -> None:
             ("{prog} archive ~/proj/old-experiment --to nas2", "dry-run"),
             (
                 "{prog} archive ~/proj/old-experiment --to nas2 --yes",
-                "sync, verify, remove local copy",
+                "sync, independently verify, stage original for seven days",
             ),
         ),
     ),
@@ -91,8 +132,9 @@ def _require_rsync() -> None:
 @click.option(
     "--remote-path",
     default=None,
-    help="Remote path on the destination. Default: mirror SOURCE's "
-    "absolute path under ~/scitex-storage-archive.",
+    callback=_remote_path_option,
+    help="Remote path starting with / or ~/. Default: SOURCE's absolute "
+    "path under ~/scitex-storage-archive/<machine>/<UTC time>.",
 )
 @click.option(
     "--exclude",
@@ -112,22 +154,29 @@ def _require_rsync() -> None:
     "verify_content_too",
     default=False,
     show_default=True,
-    help="Re-hash both trees INDEPENDENTLY of rsync after the sync, and "
-    "refuse the delete on any mismatch. Opt-in: rsync --checksum already "
-    "reads every byte, so this is a second opinion from a different "
-    "instrument, not a first one. Costs a full re-read of both sides.",
+    help="Independently hash both trees. Required for every move regardless "
+    "of this legacy flag; cannot disable the move integrity gate.",
 )
 @click.option(
     "--dry-run",
     is_flag=True,
-    help="Preview only (explicit spelling of the default -- no side effects either way).",
+    help="Preview only; no transfer or source changes.",
+)
+@click.option(
+    "--retire-source",
+    "retire_source",
+    is_flag=True,
+    default=True,
+    show_default=True,
+    help="Keep the original in seven-day restorable staging (the default). "
+    "Expired staging requires an explicitly applied sweep-restorable.",
 )
 @click.option(
     "--yes",
     "-y",
     "confirmed",
     is_flag=True,
-    help="Actually sync + remove. Without this flag, archive only reports the plan.",
+    help="Sync, independently verify, and stage. Without this flag, preview only.",
 )
 @click.option("--json", "as_json", is_flag=True, help="Emit JSON instead of text.")
 def archive_cmd(
@@ -138,6 +187,7 @@ def archive_cmd(
     checksum: bool,
     verify_content_too: bool,
     dry_run: bool,
+    retire_source: bool,
     confirmed: bool,
     as_json: bool,
 ) -> None:
@@ -182,6 +232,7 @@ def archive_cmd(
     probe = probe_transport(destination)
     if not probe.may_transport:
         if do_apply:
+            refused_transfer("archive", source, destination, remote_path, probe)
             raise click.ClickException(
                 f"transport to {destination!r} is {probe.verdict}; refusing to "
                 f"sync + delete.\n\n{probe.detail}\n\n"
@@ -196,16 +247,20 @@ def archive_cmd(
                 err=True,
             )
     plan = plan_archive(source, destination, remote_path=remote_path)
-    manifest = (
-        apply_archive(
-            plan,
-            checksum=checksum,
-            exclude=exclude_patterns,
-            verify_content_too=verify_content_too,
-        )
-        if do_apply
-        else None
-    )
+    manifest = None
+    if do_apply:
+        if not as_json:
+            _say_where_it_goes("archive", plan, exclude_patterns)
+        try:
+            manifest = apply_archive(
+                plan,
+                checksum=checksum,
+                exclude=exclude_patterns,
+                verify_content_too=verify_content_too,
+                retire_source=retire_source,
+            )
+        except (ArchivePlaceTakenError, SamePlaceError) as exc:
+            raise click.ClickException(str(exc)) from exc
     if as_json:
         payload = archive_plan_to_json_dict(plan, applied=do_apply, manifest=manifest)
         if notice:
@@ -228,7 +283,8 @@ def archive_cmd(
         description=(
             "Reads the manifest `archive` wrote for SOURCE and pulls the "
             "data back via scitex-ssh's sync_dir. The remote copy is kept "
-            "by default -- pass --delete-remote to remove it after a "
+            "by default, and data at the original path is never replaced "
+            "without --overwrite. Pass --delete-remote to remove it after a "
             "verified restore. Defaults to a dry-run (--dry-run is "
             "accepted explicitly too).",
         ),
@@ -246,12 +302,19 @@ def archive_cmd(
 @click.option(
     "--delete-remote",
     is_flag=True,
-    help="Remove the remote copy after a verified restore.",
+    help="Remove the remote copy, but only when the restored data has the "
+    "content the manifest records.",
+)
+@click.option(
+    "--overwrite",
+    is_flag=True,
+    help="Restore over data that is at the original path. Without this flag "
+    "such a restore is refused.",
 )
 @click.option(
     "--dry-run",
     is_flag=True,
-    help="Preview only (explicit spelling of the default -- no side effects either way).",
+    help="Preview only; no transfer or source changes.",
 )
 @click.option(
     "--yes",
@@ -264,6 +327,7 @@ def archive_cmd(
 def restore_cmd(
     source: str,
     delete_remote: bool,
+    overwrite: bool,
     dry_run: bool,
     confirmed: bool,
     as_json: bool,
@@ -273,22 +337,52 @@ def restore_cmd(
     _require_rsync()
     do_apply = confirmed and not dry_run
     plan = plan_restore(source)
-    restored_path = (
-        apply_restore(plan, delete_remote=delete_remote) if do_apply else None
-    )
-    if as_json:
-        click.echo(
-            json.dumps(
-                restore_plan_to_json_dict(
-                    plan, applied=do_apply, restored_path=restored_path
-                ),
-                indent=2,
+    # A path that `tier` moved carries a pointer. Its restore re-hashes the
+    # result against the manifest and only then removes the pointer, and it
+    # refuses to write over anything now occupying the original path.
+    pointer = read_pointer(source)
+    restored_path = None
+    original = Path(plan.manifest.source)
+    refusal = None
+    if not do_apply and is_occupied(original) and not overwrite:
+        refusal = f"{original} holds data; --yes is refused without --overwrite"
+    if do_apply and pointer is not None:
+        try:
+            restored_path = restore_tiered(source, delete_remote=delete_remote)
+        except (FileExistsError, ValueError, RestoreNotVerifiedError) as exc:
+            raise click.ClickException(str(exc)) from exc
+    elif do_apply:
+        try:
+            restored_path = apply_restore(
+                plan, delete_remote=delete_remote, overwrite=overwrite
             )
+        except (LocalDataInTheWayError, RestoreNotVerifiedError) as exc:
+            raise click.ClickException(str(exc)) from exc
+    if as_json:
+        payload = restore_plan_to_json_dict(
+            plan, applied=do_apply, restored_path=restored_path
         )
+        if refusal:
+            payload["would_refuse"] = refusal
+        if pointer is not None:
+            payload["tier_pointer"] = str(pointer_path_for(plan.manifest.source))
+            payload["tier_pointer_removed"] = restored_path is not None
+        click.echo(json.dumps(payload, indent=2))
     else:
         click.echo(
             format_restore_report(plan, applied=do_apply, restored_path=restored_path)
         )
+        if refusal:
+            click.echo(f"  WOULD REFUSE: {refusal}")
+        if pointer is not None:
+            click.echo(
+                f"  tier pointer {pointer_path_for(plan.manifest.source)}: "
+                + (
+                    "content re-verified, pointer removed"
+                    if restored_path is not None
+                    else "removed only after the restored content re-verifies"
+                )
+            )
 
 
 # EOF

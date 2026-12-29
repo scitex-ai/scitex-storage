@@ -49,21 +49,24 @@ def _run_id(now: float) -> str:
         description=(
             "Relocates each PATH into an archive directory and records where "
             "it came from, so the move can be undone with `reclaim-restore`. "
-            "This makes a disposal decision safe to be ROUGH -- a wrong call "
-            "costs a move back, not lost data -- which is what lets a "
-            "cleanup ship before its classifier is perfect. By default the "
+            "Completed runs can be restored using their recorded paths. "
+            "By default the "
             "archive is an adjacent `.old/<timestamp>/` beside each source "
             "(same filesystem, so the move is an instant atomic rename); this "
             "tidies a tree but does NOT free the source filesystem's inodes "
             "or space -- the files are merely relocated. Pass --archive-root "
             "pointing at a DIFFERENT filesystem to actually reclaim "
             "inodes/space (the files leave the full filesystem; the move is "
-            "then a verified copy, not atomic). Deleting archived data is a "
-            "separate, later step -- this verb never unlinks anything. "
+            "then a copy, not atomic and not resumable). The source is removed "
+            "only after the SHA-256 of every entry matched on both sides. "
+            "Deleting the archived copy is a separate, later step. "
             "Defaults to a dry-run."
         ),
         examples=(
-            ("{prog} reclaim ./node_modules", "preview moving one tree aside (dry-run)"),
+            (
+                "{prog} reclaim ./node_modules",
+                "preview moving one tree aside (dry-run)",
+            ),
             ("{prog} reclaim ./build ./dist --yes", "actually move two trees to .old/"),
             (
                 "{prog} reclaim ./huge --archive-root /scratch/archive --yes",
@@ -112,8 +115,14 @@ def reclaim_cmd(
     import time
 
     run_id = _run_id(time.time())
-    plan = plan_reclaim(list(paths), run_id=run_id, archive_root=archive_root)
-    manifest = apply_reclaim(plan) if confirmed else None
+    try:
+        plan = plan_reclaim(list(paths), run_id=run_id, archive_root=archive_root)
+    except (OSError, ValueError) as exc:
+        raise click.ClickException(f"Cannot plan reclaim: {exc}") from exc
+    try:
+        manifest = apply_reclaim(plan) if confirmed else None
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise click.ClickException(f"Cannot apply reclaim: {exc}") from exc
 
     if as_json:
         payload = {
@@ -123,7 +132,11 @@ def reclaim_cmd(
             "total_size_bytes": plan.total_size,
             "total_files": plan.total_files,
             "entries": [
-                {"original": e.original, "archived": e.archived, "file_count": e.file_count}
+                {
+                    "original": e.original,
+                    "archived": e.archived,
+                    "file_count": e.file_count,
+                }
                 for e in plan.entries
             ],
         }
@@ -210,7 +223,7 @@ def _emit_status(as_json: bool) -> None:
 def reclaim_restore_cmd(run_id: str, as_json: bool) -> None:
     try:
         manifest = restore_reclaim(run_id)
-    except (FileNotFoundError, FileExistsError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
     if as_json:
         click.echo(
@@ -219,6 +232,7 @@ def reclaim_restore_cmd(run_id: str, as_json: bool) -> None:
                     "run_id": manifest.run_id,
                     "restored": True,
                     "paths": [e.original for e in manifest.entries],
+                    "not_restored": manifest.not_restored,
                 },
                 indent=2,
             )
@@ -227,6 +241,8 @@ def reclaim_restore_cmd(run_id: str, as_json: bool) -> None:
         click.echo(f"restored {len(manifest.entries)} path(s) from run {run_id}:")
         for e in manifest.entries:
             click.echo(f"  -> {e.original}")
+        for line in manifest.not_restored:
+            click.echo(f"  not set back: {line}")
 
 
 # EOF

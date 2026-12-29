@@ -1,0 +1,31 @@
+[Unit]
+Description=scitex-storage snapshot prune (both repositories) + 10% data read
+Documentation=https://github.com/scitex-ai/scitex-storage
+After=network-online.target
+Wants=network-online.target
+OnFailure=scitex-backup-failed@%n.service
+
+# Nothing stays 90 days. A snapshot goes at the first Sunday run after it left the
+# counts: at most 70 days old, 77 just before the next run. The database dumps inside
+# it are up to 8 days old themselves, so what a user deleted is gone after 85 days.
+# 75 days is the hard limit at each run (needs --max-age-days and --group-by).
+[Service]
+Type=oneshot
+User=scitex-backup
+Group=scitex-backup
+EnvironmentFile=/etc/scitex-backup/snapshot.env
+LoadCredential=restic-pass:/etc/scitex-backup/restic.pass
+Environment=SCITEX_STORAGE_SNAPSHOT_PASSWORD_FILE=%d/restic-pass
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/backup-disk /var/lib/scitex-backup
+PrivateTmp=yes
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=4h
+ExecStart=/opt/scitex-storage/bin/scitex-storage snapshot --json prune --keep-last 3 --keep-daily 14 --keep-weekly 11 --keep-monthly 0 --max-age-days 75 --group-by host --yes
+ExecStart=/opt/scitex-storage/bin/scitex-storage snapshot --repo ${SNAPSHOT_COPY_TO} --json prune --keep-last 3 --keep-daily 14 --keep-weekly 11 --keep-monthly 0 --max-age-days 75 --group-by host --yes
+ExecStart=/opt/scitex-storage/bin/scitex-storage snapshot --json validate --read-data-subset 10%%
+ExecStart=/opt/scitex-storage/bin/scitex-storage snapshot --repo ${SNAPSHOT_COPY_TO} --json validate --read-data-subset 10%%

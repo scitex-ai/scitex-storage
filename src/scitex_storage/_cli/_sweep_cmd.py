@@ -14,7 +14,13 @@ from .._report import (
     sweep_plan_to_json_dict,
     sweep_status_to_json_dict,
 )
-from .._transfer._sweep import apply_sweep, plan_sweep, sweep_status
+from .._transfer._sweep import (
+    InsufficientSpaceError,
+    apply_sweep,
+    plan_sweep,
+    sweep_status,
+)
+from .._transfer._sweep_pack import SweepRefusedError
 from ._compat import spec_command_kwargs
 
 
@@ -29,7 +35,9 @@ from ._compat import spec_command_kwargs
             "in use). Defaults to a dry-run listing candidates. --apply "
             "requires an explicit --confirm NAME for every directory to "
             "actually tar+remove — never a blanket 'sweep everything the "
-            "plan found'. COMPUTE-NODE-ONLY: --apply refuses to run unless "
+            "plan found'. The tar is read back and compared with the "
+            "folder before the folder is deleted; any difference keeps the "
+            "folder. COMPUTE-NODE-ONLY: --apply refuses to run unless "
             "$SLURM_JOB_ID is set (tar reads file content; submit via "
             "sbatch/srun, never on a login node). "
             "NEEDS FREE SPACE TO FREE SPACE: the tar is written beside the "
@@ -106,13 +114,18 @@ def sweep_cmd(
     plan = plan_sweep(
         directory, threshold_files=threshold_files, min_age_seconds=min_age_hours * 3600
     )
-    result = (
-        apply_sweep(
-            plan, confirm_names=list(confirm_names), min_remaining_seconds=min_remaining_seconds
+    try:
+        result = (
+            apply_sweep(
+                plan,
+                confirm_names=list(confirm_names),
+                min_remaining_seconds=min_remaining_seconds,
+            )
+            if do_apply
+            else None
         )
-        if do_apply
-        else None
-    )
+    except (SweepRefusedError, InsufficientSpaceError, FileExistsError) as refusal:
+        raise click.ClickException(str(refusal)) from refusal
     if as_json:
         click.echo(
             json.dumps(sweep_plan_to_json_dict(plan, applied=do_apply, result=result), indent=2)

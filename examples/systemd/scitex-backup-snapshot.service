@@ -1,0 +1,28 @@
+[Unit]
+Description=scitex-storage snapshot: user data -> local repo (separate disk) -> second host
+Documentation=https://github.com/scitex-ai/scitex-storage
+After=network-online.target
+Wants=network-online.target
+OnFailure=scitex-backup-failed@%n.service
+
+[Service]
+Type=oneshot
+User=scitex-backup
+Group=scitex-backup
+EnvironmentFile=/etc/scitex-backup/snapshot.env
+LoadCredential=restic-pass:/etc/scitex-backup/restic.pass
+Environment=SCITEX_STORAGE_SNAPSHOT_PASSWORD_FILE=%d/restic-pass
+# Read every tenant's files without being root or in their groups.
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/backup-disk /var/lib/scitex-backup
+PrivateTmp=yes
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h
+ExecStart=/opt/scitex-storage/bin/scitex-storage snapshot --json create $SNAPSHOT_SOURCES --require-mount ${SNAPSHOT_REQUIRE_MOUNT} --yes
+ExecStart=/opt/scitex-storage/bin/scitex-storage snapshot --json validate
+ExecStart=/opt/scitex-storage/bin/scitex-storage snapshot --json copy --to ${SNAPSHOT_COPY_TO} --yes

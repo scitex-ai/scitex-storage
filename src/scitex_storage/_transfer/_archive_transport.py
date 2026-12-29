@@ -15,11 +15,15 @@ Nothing here is new; it is the same code, in the place its callers share.
 
 from __future__ import annotations
 
+import hashlib
+import os
 import shlex
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
+from socket import gethostname
 
 from .._measure._scan import MissingSystemDependencyError
 
@@ -198,6 +202,18 @@ def _rsync_binary() -> str:
     raise MissingSystemDependencyError(_RSYNC_INSTALL_HINT)
 
 
+def _validate_remote_path(path: str) -> str:
+    """Require an explicit remote root shared by transport and verification."""
+    if path.strip() in _UNSAFE_REMOTE_PATHS:
+        raise ValueError(f"refusing an unsafe remote path: {path!r}")
+    if not path.startswith(("/", "~/")):
+        raise ValueError(
+            f"use an absolute remote path or ~/path, not {path!r}; "
+            "relative paths can resolve differently during transfer and verification"
+        )
+    return path
+
+
 def _quote_remote_path(path: str) -> str:
     """shlex.quote ``path`` for a remote shell without breaking a leading
     ``~`` home-dir shortcut.
@@ -231,15 +247,127 @@ def _manifest_dir() -> Path:
     return Path("~/.scitex/scitex-storage/runtime/archive-manifests").expanduser()
 
 
-def _default_remote_path(source: Path, remote_root: str = DEFAULT_REMOTE_ROOT) -> str:
-    """Mirror ``source``'s absolute path under ``remote_root``, flattened."""
+def _default_remote_path(
+    source: Path, remote_root: str = DEFAULT_REMOTE_ROOT, *, now: float | None = None
+) -> str:
+    """``<root>/<this machine>/<UTC time>/<absolute path of source>``.
+
+    Machine and time keep two archives of one path apart. They stand BEFORE
+    the path, so an archive of a folder never lies inside an archive of its
+    parent. Older archives lie at ``<root>/<absolute path>``; ``restore``
+    reads the place from the manifest and finds both.
+    """
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now))
     flattened = str(source).lstrip("/")
-    return f"{remote_root.rstrip('/')}/{flattened}"
+    return f"{remote_root.rstrip('/')}/{gethostname()}/{stamp}/{flattened}"
+
+
+def _plain_manifest_path(source: Path) -> Path:
+    """The name every version has used: ``/`` becomes ``--``."""
+    flattened = str(source).lstrip("/").replace("/", "--")
+    return _manifest_dir() / f"{flattened}.json"
 
 
 def _manifest_path(source: Path) -> Path:
-    """Deterministic manifest filename for ``source`` (so restore can find it)."""
-    flattened = str(source).lstrip("/").replace("/", "--")
-    return _manifest_dir() / f"{flattened}.json"
+    """Deterministic manifest filename for ``source`` (so restore can find it).
+
+    ``a--b`` and ``a/b`` flatten to one name. A path in which a dash touches
+    another dash or a ``/`` therefore carries a mark made from the whole path.
+    """
+    plain = _plain_manifest_path(source)
+    inner = str(source).lstrip("/")
+    if not any(pair in inner for pair in ("--", "-/", "/-")):
+        return plain
+    mark = hashlib.sha256(os.fsencode(str(source))).hexdigest()[:12]
+    return plain.with_name(f"{plain.stem}.{mark}.json")
+
+
+#: Suffix for the manifest REPLICA written next to the archived tree on the
+#: destination host. A sibling file, not a member of the tree: it is written
+#: AFTER verification, so placing it inside ``remote_path`` would poison any
+#: later re-verify (tally or content) with an entry that was never in the
+#: source. Next to the tree, the map travels with the data -- losing the
+#: local machine no longer loses the knowledge of what went cold where.
+SIDECAR_SUFFIX = ".scitex-archive-manifest.json"
+
+
+def manifest_sidecar_remote_path(remote_path: str) -> str:
+    """Remote path of the manifest sidecar for an archived ``remote_path``."""
+    return remote_path.rstrip("/") + SIDECAR_SUFFIX
+
+
+@dataclass(frozen=True)
+class SidecarResult:
+    """Outcome of one manifest-sidecar round trip."""
+
+    written: bool
+    detail: str
+
+
+def write_manifest_sidecar(
+    destination: str,
+    remote_path: str,
+    local_manifest: Path,
+    *,
+    runner=None,
+) -> SidecarResult:
+    """Copy the local manifest to the destination and read it back.
+
+    Single-shot ``scp`` (no remote-shell quoting of content at all), then a
+    ``cat`` read-back compared byte-for-byte against the local file. The
+    read-back answers the only question that matters for a replica: is what
+    is THERE what is HERE.
+
+    Best-effort BY CONTRACT: a replica failure is recorded, never raised --
+    the primary verification already passed, and stranding a verified
+    migration over a replica hiccup would conflate a lost convenience with
+    lost data. Callers record the result on the manifest (``sidecar_*``).
+    """
+    from scitex_ssh import copy_to, exec_remote
+
+    if runner is None and shutil.which("scp") is None:
+        return SidecarResult(
+            written=False,
+            detail="local `scp` binary missing -- sidecar not attempted",
+        )
+    sidecar = manifest_sidecar_remote_path(remote_path)
+    put = copy_to(destination, str(local_manifest), sidecar, runner=runner)
+    if not put.success:
+        return SidecarResult(
+            written=False,
+            detail=(
+                f"scp manifest sidecar to {destination}:{sidecar} failed "
+                f"(exit {put.returncode}): {put.stderr.strip()}"
+            ),
+        )
+    try:
+        expected = local_manifest.read_text(encoding="utf-8")
+    except OSError as exc:
+        return SidecarResult(
+            written=False, detail=f"local manifest unreadable for read-back: {exc}"
+        )
+    back = exec_remote(
+        destination, f"cat -- {_quote_remote_path(sidecar)}", runner=runner
+    )
+    if not back.success:
+        return SidecarResult(
+            written=False,
+            detail=(
+                f"sidecar read-back from {destination}:{sidecar} failed "
+                f"(exit {back.returncode}): {back.stderr.strip()}"
+            ),
+        )
+    if back.stdout != expected:
+        return SidecarResult(
+            written=False,
+            detail=(
+                f"sidecar read-back from {destination}:{sidecar} differs from "
+                f"the local manifest ({len(back.stdout)} vs {len(expected)} chars)"
+            ),
+        )
+    return SidecarResult(
+        written=True,
+        detail=f"sidecar at {destination}:{sidecar}, read back identical",
+    )
 
 # EOF

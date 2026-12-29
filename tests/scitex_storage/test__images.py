@@ -306,4 +306,36 @@ def test_plan_prune_returns_a_pruneplan_instance(tmp_path):
     assert isinstance(plan, PrunePlan)
 
 
+def _prune_after(plan):
+    """Apply a plan that may have to refuse."""
+    try:
+        apply_prune(plan)
+    except FileExistsError:
+        pass
+
+
+def test_apply_prune_keeps_a_file_that_a_link_points_to_since_planning(tmp_path):
+    # Arrange
+    old = _dated(tmp_path, "a-1.sif", age_seconds=200)
+    _dated(tmp_path, "a-2.sif", age_seconds=100)
+    plan = plan_prune(tmp_path, keep=1)
+    (tmp_path / "current.sif").symlink_to(old)
+    # Act
+    _prune_after(plan)
+    # Assert
+    assert old.exists()
+
+
+def test_apply_prune_keeps_a_file_written_again_since_planning(tmp_path):
+    # Arrange
+    old = _dated(tmp_path, "a-1.sif", age_seconds=200)
+    _dated(tmp_path, "a-2.sif", age_seconds=100)
+    plan = plan_prune(tmp_path, keep=1)
+    old.write_bytes(b"a new build")
+    # Act
+    _prune_after(plan)
+    # Assert
+    assert old.exists()
+
+
 # EOF

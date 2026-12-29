@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
+import stat
 import subprocess
 from pathlib import Path
 
@@ -496,5 +498,61 @@ def test_a_VERIFIED_stream_does_remove_the_source_when_asked(tmp_path):
 
     # Assert
     assert not cand.path.exists()
+
+
+# --- what the checksum of the stream cannot see --------------------------
+class LateRun(EchoRun):
+    """Adds a file to the folder when the remote copy gets its final name."""
+
+    def __init__(self, replies, digest_holder, late: Path):
+        super().__init__(replies, digest_holder)
+        self.late = late
+
+    def __call__(self, argv, **kwargs):
+        if argv[-1].startswith("mv "):
+            self.late.write_text("late")
+        return super().__call__(argv, **kwargs)
+
+
+def test_a_file_added_after_the_stream_keeps_the_source(tmp_path):
+    # Arrange
+    cand = _tree(tmp_path)
+    late = cand.path / "late.txt"
+    fake = LateRun(
+        {"test -e": (1, ""), "df -Pk": (0, _df(free_kb=10_000_000))},
+        {"digest": _real_tar_digest(cand)},
+        late,
+    )
+    # Act
+    _raised(
+        lambda: stream_sweep_to_remote(
+            cand,
+            "nas2",
+            "/share/dest",
+            remove_source=True,
+            runner=fake,
+            spawn=FakeSpawn(real_tar=True),
+        )
+    )
+    # Assert
+    assert late.is_file()
+
+
+def test_a_socket_is_refused_before_any_transfer(tmp_path):
+    # GNU tar skips a socket and still exits 0.
+    # Arrange
+    cand = _tree(tmp_path)
+    os.mknod(cand.path / "service.sock", stat.S_IFSOCK | 0o600)
+    fake = FakeRun({"test -e": (1, ""), "df -Pk": (0, _df(free_kb=10_000_000))})
+    spawn = FakeSpawn()
+    # Act
+    _raised(
+        lambda: stream_sweep_to_remote(
+            cand, "nas2", "/share/dest", runner=fake, spawn=spawn
+        )
+    )
+    # Assert
+    assert spawn.launched == []
+
 
 # EOF
