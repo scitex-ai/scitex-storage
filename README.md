@@ -36,6 +36,40 @@
 
 ## Quick Start
 
+### Try it first
+
+Count files in an invented data folder. Install the `fd` executable (`fd-find` on Debian or Ubuntu) before running this example.
+
+```bash
+pip install scitex-storage
+```
+
+Copy this into `example.py` and run `python example.py`.
+
+```python
+from pathlib import Path
+
+from scitex_storage import scan
+
+folder = Path("data") / "practice"
+folder.mkdir(parents=True)
+(folder / "reading.csv").write_text("reading\n12\n", encoding="utf-8")
+for entry in scan("data").children:
+    print(f"{entry.name}: {entry.file_count} file")
+```
+
+It prints:
+
+```text
+practice: 1 file
+```
+
+Tested with 0.18.0.
+
+### Your own data folder
+
+These commands use an existing `data/` directory.
+
 ```bash
 scitex-storage scan data
 ```
